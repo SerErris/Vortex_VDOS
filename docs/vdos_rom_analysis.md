@@ -2739,40 +2739,23 @@ as long as its boundaries are right, so the check is whether the operands make s
 
 State 2026-12-12. The analysis of the code is complete: every routine, variable and table has a
 name and a comment, the source reassembles byte-identically, and every byte outside the ignore
-list has run or been read in the emulator. What is left (from `project/todo.md`):
+list `project/never_read_ignore.md` (34 bytes: unreachable code and never-indexed table entries)
+has run or been read in the emulator. What is left (as in `project/todo.md`):
 
-1. **Coverage.** 34 of 16384 bytes have never been read (final access map 2026-10-26: M1 7981,
-   data 8369, 0 conflicts). All of them are on the ignore list `project/never_read_ignore.md`:
-   - unreachable code: `jp cpm_back_to_basic` &C325 (AMSDOS's CP/M boot does not return,
-     3.5.16), `jp rsx_cpm` &C49B (KL FIND COMMAND always finds BASIC on the 464, 6.5),
-     `drive_a_flag` &CC28 (never called, 5.2), the dead `call` &EAB8 and `jp` &ECFA in the disc
-     monitor (3.5.18);
-   - table data that is never indexed: the POP / PUSH duplicates &F386-&F38D and the four prefix
-     entries of `xmon_opcodes_c0` (3.5.18).
-2. **Paths that were never tried** (the bytes are read, but the path did not run):
+1. **Paths that were never tried** (the bytes are read, but the path did not run):
    - the CALL-token branch of `basic_error_patch` (3.3; test `CALL &xxxx,"text"`);
    - the read-error branch of the cold boot (`jr nc,boot_no_cpm_disc`; same code as the &E5 case);
    - XMON I / O with the tape (no tape image) and their refusal under CP/M; load / write errors
      in I / O; P with a busy printer (the emulator always reports the printer ready); D with a
-     start at &FFxx (it would read ROM 5 as data);
+     start at &FFxx (it would read ROM 5 as data); a read error in the disc monitor;
    - the module-16 error of the internal BDOS (a file of 8M).
-3. **Open meanings** (need the real hardware or its documentation):
+2. **Open meanings** (need the real hardware or its documentation):
    - the second gate-array value of `xmon_ram_reader` (H' with bits 6 and 5 set) and the bits
      5 / 6 that `xmon_write_byte` sets (observed &86 -> &A6 below &8000, &E6 from &8000 on): their
      purpose with a Vortex RAM expansion is not known;
    - why `drive_a_flag` (&CC28) exists;
    - `jp rsx_cpm` &C49B was only checked on the 464 (the 664 / 6128 ROM scan was not checked).
-4. **Source and annotations:** the stale comments ("Not analysed in detail yet", "not observed",
-   "meaning open" where the doc already had the answer) were corrected in
-   `project/annotations.txt` on 2026-12-12, and the source was generated again (`source_verify`:
-   identical). Every "not observed" left in the source marks a path that really never ran
-   (item 2). Still open: the notes for the cpcxray developer (access map polluted by ROM reads
-   of code outside the target, long `defb` lines, hex values inside the RAM copy at &BEA1).
-5. **Bugs.** 25 bugs with place, cause, fix and test are in `project/bugs.md` (relative files,
+3. **Bugs.** 25 bugs with place, cause, fix and test are in `project/bugs.md` (relative files,
    CAT, the ASCII file end, `|ATTRIBUT`, `|FORMAT`, SIO, WBOOT message, XMON L / R / A / T / M /
    O / @). The patch proposals are to be tried on a copy of the ROM (todo 3); none has been
    applied.
-6. **The manual for 2.11-X:** `project/Vortex_X-Laufwerke_Manual_2.11-X.md` and the English
-   translation are complete. "VDOS und CP/M intern" was checked line by line against the source
-   on 2026-12-12 (RAM tables, relocatable area, CAS headers, relative-file area, time constants,
-   "CP/M unter der Lupe").
