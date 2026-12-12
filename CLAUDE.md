@@ -46,7 +46,8 @@ to `src/VDOS-2.11-X.asm` (comments only - the bytes must not change).
   vortex encoder, which is not in this repository.
 - Header `01 21 03`: background ROM, mark 1, version 2.1 (BCD), modification 3.
 - Layout (details in `docs/vdos_rom_analysis.md` 2.2): BIOS &C000-&CE5A, DOS / RSX commands /
-  messages up to &EA9D, XMON monitor &EA9E-&FD59, |FAST &FD5A, |ROMCAT &FE74-&FFBF.
+  messages up to &EA9D, XMON monitor &EA9E-&FD59 (with |ROMOFF / |AMSDOS at &FC20-&FC8D), |FAST
+  &FD5A, |ROMCAT &FE74-&FFBF.
 - Free space for patches: &ED12-&ED1F (14 NOPs, unreferenced) and &FFC0-&FFFF (64 bytes,
   `rom_tail_copy`, an unreachable duplicate of &FF40-&FF7F).
 
@@ -68,7 +69,7 @@ The owner's plan: bug fixes are made **only in the assembler source of a new ver
 4. Comment every change in the source style (a line comment saying what the code means and that
    it is a 2.12-X fix, with the bug number from `docs/bugs.md`).
 5. Each fix needs a test. There is no emulator in this repository; the owner tests in the CPC
-   X-Ray emulator in the analysis project `/home/chris/vdosdecode` (MCP server `cpcxray` /
+   X-Ray emulator in the analysis project `/home/chris/reveng/vdosdecode` (MCP server `cpcxray` /
    `cpcxray-gui`). Say which fixes were tested and which only assembled.
 6. Update `docs/bugs.md` (state per bug) and the manual's bug chapter for 2.12-X.
 
@@ -76,19 +77,23 @@ The owner's plan: bug fixes are made **only in the assembler source of a new ver
 
 - sjasmplus syntax, hex as `#C000` in code; in comments CPC notation `&C000`.
 - Labels lowercase with underscores; firmware names uppercase (`TXT_OUTPUT`, `KL_FIND_COMMAND`).
-- A header block per routine (Subroutine, Tasks, Input, Output, Called by, Calls) and a comment on
+- A header block per routine (Subroutine, Tasks, Input, Output, Changed, Called by, Calls) and a comment on
   nearly every line that says what it means, not what the instruction does.
 - Never present a guess as a fact: say "observed" (seen in the emulator) or "read" (from the
   code).
 
 ## Releases
 
-- Every release carries **two assets: the ROM file and the current manual**; after any change of
-  the manual it is uploaded again to the current release. The procedure (commands) is in
+- Every release carries **three assets: the ROM file and the current manual in German and in
+  English**; after any change of a manual it is uploaded again to the current release, and the
+  release notes name all assets. The procedure (commands) is in
   `src/MAINTAIN.md`.
 - Release and upload instructions are for the maintainer only: never put them into `README.md`
   (that is for end users).
 - Commit, push and release only when the owner asks; publishing is outward-facing. End commit
   messages with the attribution line `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 - Not part of this repository: the emulator working files of the analysis project (annotations,
-  access maps, traces, test discs, `never_read_ignore.md`, the work log).
+  access maps, traces, test discs, `never_read_ignore.md`, the work log). The documents must not
+  name them: `docs/vdos_rom_analysis.md`, `docs/bugs.md`, `docs/todo.md` and the source come from
+  the analysis project and are copied with its script `output/tools/repo_docs.py` (`repo_docs.py
+  PROJECT_DIR REPO_DIR`), which turns the project paths into repository paths.
