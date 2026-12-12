@@ -573,8 +573,11 @@ bios_set_cmnd_buffer:
 ;               or on the discs sets it; observed with a test hook at &9100 that re-entered
 ;               cas_dispatcher - CAT then ran normally.
 ; Input:        AF, BC, DE, HL: the CAS function's parameters (passed on unchanged)
-; Output:       whatever the CAS function returns; IY = VDOS workspace
-; Changed:      IY, alternate registers
+; Output:       whatever the CAS function returns
+; Changed:      alternate registers; IY = VDOS workspace while the CAS routine runs - the
+;               caller's IY is saved and restored by the firmware's FAR CALL (464 OS: PUSH IY /
+;               POP IY at &B9DC / &B9FC), so no CAS function changes IY for its caller
+;               (observed: CAS RETURN with a marker IY)
 ; Called by:    CAS jumpblock &BC77-&BC9B via FAR CALL (far address at AMSDOS data area+&18B)
 cas_dispatcher:
         di                              ; no interrupts: the firmware keeps BC' (gate array / ROM state) in the alternate set, which is used now
@@ -4909,7 +4912,7 @@ rel_detect_off:
 ; Output:       CY = 1, Z = 0: HL = header (+&05 of the input header), DE = load address,
 ;               BC = length, A = file type;
 ;               CY = 0: A = error (&0E already open, &97 not found with message, ...)
-; Changed:      AF, BC, DE, HL, IX, IY
+; Changed:      AF, BC, DE, HL, IX (IY: set by cas_dispatcher; the caller gets its own IY back, see there)
 ; Called by:    cas_jump_table (CAS IN OPEN &BC77)
 ; Calls:        in_open_check, parse_filename, set_extension, search_first, copy_name_iy,
 ;               open_file, init_in_header, read_record_in, checksum
@@ -5005,7 +5008,7 @@ cio_return:
 ;               record buffer. Error if the file was read with CAS IN CHAR.
 ; Input:        HL = destination
 ; Output:       CY = 1: HL = entry address; CY = 0: A = error
-; Changed:      AF, BC, DE, HL, IX, IY
+; Changed:      AF, BC, DE, HL, IX (IY: set by cas_dispatcher; the caller gets its own IY back, see there)
 ; Called by:    cas_jump_table (CAS IN DIRECT &BC83), observed with LOAD
 ; Calls:        in_check_open, shift_hl_right, read_records; falls through into cas_ok
 vdos_cas_in_direct:
@@ -5088,9 +5091,9 @@ read_records:
 ;               Observed both: TD (2 lines in 1 record) gave 117 extra characters with 0 and
 ;               stopped at &1A with &FF (set by POKE).
 ; Output:       CY = 1: A = character; CY = 0: end of file (A = &0F) or error
-; Changed:      AF, IX, IY
+; Changed:      AF, IX (IY: set by cas_dispatcher; the caller gets its own IY back, see there)
 ;               (observed with marker registers: IX = input header (&A78D), BC, DE, HL kept;
-;               programs written for the firmware manual expect only A to change)
+;               as the firmware manual allows for the disc version: IX and flags corrupt)
 ; Called by:    cas_jump_table (CAS IN CHAR &BC80), vdos_cas_test_eof
 ; Calls:        in_char_get
 vdos_cas_in_char:
@@ -5193,7 +5196,7 @@ icg_end_of_file:
 ; Output:       CY = 1: not the end yet (A = the character; the firmware says A corrupt);
 ;               CY = 0: end of file (A = &0F) or error, as vdos_cas_in_char returns it
 ;               IX = input header (workspace+&8D)
-; Changed:      AF, IX, IY
+; Changed:      AF, IX (IY: set by cas_dispatcher; the caller gets its own IY back, see there)
 ; Called by:    cas_jump_table (CAS TEST EOF &BC89), observed with EOF
 ; Calls:        vdos_cas_in_char; falls through into vdos_cas_return
 vdos_cas_test_eof:
@@ -5254,9 +5257,10 @@ cr_done:
 ; Subroutine: vdos_cas_in_close [#D4EE]
 ; Tasks:        CAS IN CLOSE: close the input file (nothing to write back); also switches the motors off.
 ; Output:       CY = 1: ok
-; Changed:      AF, DE, HL, IX, IY
+; Changed:      AF, DE, HL, IX (IY: set by cas_dispatcher; the caller gets its own IY back, see there)
 ;               (observed with marker registers: DE (&BE00), HL (&ABC3) and IX (input header
-;               &A78D) changed; programs written for the firmware manual expect only A to change)
+;               &A78D) changed; the firmware manual allows BC, DE, HL - programs written for it
+;               expect IX to be kept)
 ; Called by:    cas_jump_table (CAS IN CLOSE &BC7A), observed with LOAD/CLOSEIN
 ; Calls:        in_check_open, motors_off_now; falls through into vdos_cas_in_abandon
 vdos_cas_in_close:
@@ -5278,7 +5282,7 @@ vdos_cas_in_abandon:
 ;               vdos_cas_out_close renames it to the real name (and an old file to .BAK).
 ; Input:        B = length of the name, HL = name, DE = 2K buffer; IY = VDOS workspace
 ; Output:       CY = 1: HL = header (+&05 of the output header); CY = 0: A = error
-; Changed:      AF, BC, DE, HL, IX, IY
+; Changed:      AF, BC, DE, HL, IX (IY: set by cas_dispatcher; the caller gets its own IY back, see there)
 ; Called by:    cas_jump_table (CAS OUT OPEN &BC8C), observed with SAVE/OPENOUT
 ; Calls:        out_open_check, parse_filename, copy_name, init_out_header, set_ext_temp, delete_file, make_file
 ; RAM:          Workspace (IY = &A700) fields of the CAS layer:
@@ -5313,7 +5317,7 @@ vdos_cas_out_open:
 ; Subroutine: vdos_cas_out_abandon [#D531]
 ; Tasks:        CAS OUT ABANDON: forget the output file (nothing is written; the .$$$ file stays).
 ; Output:       CY = 1
-; Changed:      AF, IX, IY
+; Changed:      AF, IX (IY: set by cas_dispatcher; the caller gets its own IY back, see there)
 ;               (observed with marker registers: BC, DE, HL kept, IX = output header (&A7B3);
 ;               programs written for the firmware manual expect IX to be kept)
 ; Called by:    cas_jump_table (CAS OUT ABANDON &BC92), vdos_cas_out_close; observed
@@ -5330,7 +5334,7 @@ out_mark_closed:
 ;               Nothing written: like CAS OUT ABANDON.
 ; Input:        IY = VDOS workspace
 ; Output:       CY = 1: ok
-; Changed:      AF, BC, DE, HL, IX, IY
+; Changed:      AF, BC, DE, HL, IX (IY: set by cas_dispatcher; the caller gets its own IY back, see there)
 ; Called by:    cas_jump_table (CAS OUT CLOSE &BC8F), observed with SAVE/CLOSEOUT
 ; Calls:        out_check_open, out_flush_buffer, close_file, set_ext_bas/bin/blank, out_write_header, out_rename
 vdos_cas_out_close:
@@ -5491,7 +5495,7 @@ copy_fcb_half:
 ;               area as the "buffer").
 ; Input:        HL = address, DE = length, BC = entry address, A = file type
 ; Output:       CY = 1: ok
-; Changed:      AF, BC, DE, HL, IX, IY
+; Changed:      AF, BC, DE, HL, IX (IY: set by cas_dispatcher; the caller gets its own IY back, see there)
 ; Called by:    cas_jump_table (CAS OUT DIRECT &BC98), observed with SAVE
 ; Calls:        out_check_open, out_flush_buffer; falls through into out_flush_buffer
 vdos_cas_out_direct:
@@ -5613,7 +5617,7 @@ wr_write_one:
 ; Tasks:        CAS OUT CHAR: put a character into the 2K buffer; a full buffer is written first.
 ; Input:        A = character
 ; Output:       CY = 1: ok
-; Changed:      AF, IX, IY
+; Changed:      AF, IX (IY: set by cas_dispatcher; the caller gets its own IY back, see there)
 ; Called by:    cas_jump_table (CAS OUT CHAR &BC95), observed with PRINT#9
 ; Calls:        out_check_open, out_flush_buffer, inc_byte_count
 vdos_cas_out_char:
@@ -6078,7 +6082,7 @@ derr_name:
 ;               the SYS attribute are left out. Shares its start and end with rsx_dir.
 ; Input:        DE = 2K buffer
 ; Output:       CY = 1: ok
-; Changed:      AF, BC, DE, HL, IX, IY
+; Changed:      AF, BC, DE, HL, IX (IY: set by cas_dispatcher; the caller gets its own IY back, see there)
 ; Called by:    cas_jump_table (CAS CATALOG &BC9B), observed with CAT
 ; Calls:        cas_entry, dir_start, dir_entry_address, dir_insert_sorted, search_next,
 ;               dir_print_entry, dir_next_line, dir_print_free, print_message, TXT_OUTPUT
@@ -7441,7 +7445,7 @@ test_messages_off:
         ld b,a                          ; keep the code
         ld a,(messages_off)             ; messages off?
         or a
-        ld a,b                          ; code back (Z: messages off)
+        ld a,b                          ; code back (Z: messages on)
         ret
 error_bad_name:
         ld a,#21                        ; msg &21: "Eingabefehler"

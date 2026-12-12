@@ -322,9 +322,9 @@ The jump table and the BASIC commands that were seen using each entry:
 | Entry | Routine | Seen with |
 |---|---|---|
 | CAS IN OPEN | `vdos_cas_in_open` &D32A | LOAD, OPENIN |
-| CAS IN CLOSE | `vdos_cas_in_close` &D4EE | LOAD (VDOS: DE, HL, IX changed - programs written for the firmware manual expect only A) |
+| CAS IN CLOSE | `vdos_cas_in_close` &D4EE | LOAD (VDOS: DE, HL, IX changed - the firmware manual allows BC, DE, HL; programs written for it expect IX kept) |
 | CAS IN ABANDON | `vdos_cas_in_abandon` &D4F4 | CAT |
-| CAS IN CHAR | `vdos_cas_in_char` &D431 | INPUT#, LINE INPUT# (VDOS: IX changed - programs written for the firmware manual expect only A) |
+| CAS IN CHAR | `vdos_cas_in_char` &D431 | INPUT#, LINE INPUT# (VDOS: IX changed - as the firmware manual allows for the disc version) |
 | CAS IN DIRECT | `vdos_cas_in_direct` &D3CD | LOAD |
 | CAS RETURN | `vdos_cas_return` &D4C6 | BASIC does not call &BC86, but every EOF runs the routine: CAS TEST EOF falls through into it after a character was read; &BC86 itself observed from machine code (VDOS: IX changed - programs written for the firmware manual expect all registers kept) |
 | CAS TEST EOF | `vdos_cas_test_eof` &D4C2 | EOF |
@@ -2677,7 +2677,7 @@ for AMSDOS or the firmware manual expects something else.
 | CAS IN OPEN extension search | none, `.BAS`, `.BIN` | none, `.BAS`, `.BIN`, **`.BAK`** |
 | User number in file names | `10:NAME` | not accepted ("Eingabefehler"); user via `\|SELECT` |
 | End of an ASCII file | rest of the last record &1A (AMSDOS and CP/M) | one &1A, the rest of the record is old buffer data |
-| Registers of CAS entries | CAS RETURN keeps all registers; CAS IN CHAR / IN CLOSE change only A (disc); CAS OUT ABANDON keeps all but AF, BC, DE, HL | IX is left at the input / output header after CAS RETURN, IN CHAR, IN CLOSE and OUT ABANDON; IN CLOSE also changes DE and HL (marker registers IX = &1234, BC = &1111, DE = &2222, HL = &3333) |
+| Registers of CAS entries | CAS RETURN keeps all registers; CAS IN CLOSE keeps all but AF, BC, DE, HL; CAS OUT ABANDON keeps all but AF, BC, DE, HL (disc versions; CAS IN OPEN, IN CHAR and TEST EOF may change IX) | IX is left at the input / output header after CAS RETURN, IN CLOSE and OUT ABANDON (marker registers IX = &1234, BC = &1111, DE = &2222, HL = &3333). IY is never changed for the caller: the firmware's FAR CALL saves and restores it (464 OS &B9DC / &B9FC) |
 | SETUP DISC block byte 6 / byte 4 | one step rate for both drives / write current off time | combined step rate (3" high nibble, Vortex low nibble) / unused; the Amstrad CP/M boot sector's value is converted by WBOOT (6.6) |
 
 
@@ -2701,9 +2701,10 @@ before the call). Not covered: the specials `cas_dispatcher`, `rom_init`, `setup
 (&C31D-&C377) were left out too; their Input / Output / Changed were added by hand on 2026-12-12
 from the code (6.5).
 
-**VDOS register behaviour of the CAS entries** (observed; programs written for the firmware
-manual expect fewer changed registers): CAS RETURN, CAS IN CHAR, CAS IN CLOSE and CAS OUT ABANDON
-leave IX at the input / output header; CAS IN CLOSE also changes DE and HL (see 8.0). RSX &88
+**VDOS register behaviour of the CAS entries** (observed): CAS RETURN, CAS IN CHAR, CAS IN CLOSE
+and CAS OUT ABANDON leave IX at the input / output header; CAS IN CLOSE also changes DE and HL.
+Against the disc versions in the firmware manual only IX is a difference, in CAS RETURN, CAS IN
+CLOSE and CAS OUT ABANDON (see 8.0); IY comes back unchanged through the firmware's FAR CALL. RSX &88
 GET STATUS reports a write-protected disc as an error (3.5.17).
 
 **Static decoding of never-run code.** The vortex rule XORs only non-M1 bytes, with a mask
