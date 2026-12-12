@@ -1,7 +1,9 @@
 # VDOS 2.11-X — what the ROM does
 
 Analysis of the Vortex X-module ROM **VDOS 2.11-X** (`roms/vdos211x.rom`, upper ROM 5 of a
-CPC 464 with AMSDOS in ROM 7). State: 2026-10-24.
+CPC 464 with AMSDOS in ROM 7). State: 2026-12-12. The emulator work ended on 2026-10-26; this
+edition completes the document from the finished source and the work log. No new emulator runs
+were made for it, so every **observed** below refers to a test up to 2026-10-26.
 
 The commented source is `project/vdos211x.asm`. It is generated from `project/annotations.txt`
 and reassembles byte-identically to the ROM (`source_verify`: 0 differences). This document
@@ -17,8 +19,75 @@ emulator and what is still open. The work log is in
 | **read** | understood from the code but not run |
 | **open** | not understood yet |
 
+"Has run" without further detail means the access map shows the instruction's opcode as an M1
+fetch, i.e. the code was executed in the emulator at some point, not necessarily under a
+targeted test.
+
 "Manual" means the VDOS 2.0 manual (`research/Vortex_X-Laufwerke_Manual_formatiert.md`).
 "Research" means the earlier hand disassembly (`research/vdos211x.asm`).
+
+## Contents
+
+- [1. How the document is structured](#1-how-the-document-is-structured)
+- [2. The ROM itself](#2-the-rom-itself)
+  - [2.1 Scrambling](#21-scrambling)
+  - [2.2 ROM layout](#22-rom-layout)
+- [3. Layer 1 — firmware interface (BASIC environment)](#3-layer-1--firmware-interface-basic-environment)
+  - [3.1 Start-up](#31-start-up)
+  - [3.2 HELLO loader (turnkey, 464 only) — &BF00 (RAM)](#32-hello-loader-turnkey-464-only--bf00-ram)
+  - [3.3 String parameters for RSX commands on BASIC 1.0 — `basic_error_patch` (&BEA1, RAM)](#33-string-parameters-for-rsx-commands-on-basic-10--basic_error_patch-bea1-ram)
+  - [3.4 CAS dispatcher — &C1C2](#34-cas-dispatcher--c1c2)
+  - [3.5 RSX commands](#35-rsx-commands)
+    - [3.5.1 `|DIR[,"name"]` — `rsx_dir` &D795 (observed)](#351-dirname--rsx_dir-d795-observed)
+    - [3.5.2 `|ERA,"name"` — `rsx_era` &DAB3 (observed)](#352-eraname--rsx_era-dab3-observed)
+    - [3.5.3 `|REN,"new","old"` — `rsx_ren` &DA6B (observed)](#353-rennewold--rsx_ren-da6b-observed)
+    - [3.5.4 `|ATTRIBUT,"name","x"` — `rsx_attribut` &DAD1 (observed)](#354-attributnamex--rsx_attribut-dad1-observed)
+    - [3.5.5 `|A` / `|B` — `rsx_a` &D780, `rsx_b` &D783 (observed)](#355-a--b--rsx_a-d780-rsx_b-d783-observed)
+    - [3.5.6 `|SELECT,"[user][drive]"`, `|DRIVE` and `|USER,n` — `rsx_select` &DB28, `rsx_user` &DB16 (observed)](#356-selectuserdrive-drive-and-usern--rsx_select-db28-rsx_user-db16-observed)
+    - [3.5.7 `|RESET` and `|X` — `rsx_reset` &DB70, `rsx_x` &DB82 (observed)](#357-reset-and-x--rsx_reset-db70-rsx_x-db82-observed)
+    - [3.5.8 `|DERROR[,n]` — `rsx_derror` &D8A1 (observed)](#358-derrorn--rsx_derror-d8a1-observed)
+    - [3.5.9 `|CODE,n` — `rsx_code` &DAC0 (observed)](#359-coden--rsx_code-dac0-observed)
+    - [3.5.10 `|FORMAT,n` — `rsx_format` &DB90 (observed)](#3510-formatn--rsx_format-db90-observed)
+    - [3.5.11 `|DISC`, `|DISC.IN`, `|DISC.OUT`, `|CAS`, `|CAS.IN`, `|CAS.OUT`, `|TAPE`, `|TAPE.IN`, `|TAPE.OUT` — &D724-&D777 (observed)](#3511-disc-discin-discout-cas-casin-casout-tape-tapein-tapeout--d724-d777-observed)
+    - [3.5.12 `|FAST`, `|SLOW`, `|FRAME` — `rsx_fast` &FD5A, jumpblock &C054 / &C05D (observed)](#3512-fast-slow-frame--rsx_fast-fd5a-jumpblock-c054--c05d-observed)
+    - [3.5.13 `|ROMCAT[,n]` — `rsx_romcat` &FE74 (observed)](#3513-romcatn--rsx_romcat-fe74-observed)
+    - [3.5.14 `|ROMOFF[,n,...]` and `|AMSDOS` — `rsx_romoff` &FC20, `rsx_amsdos` &FC3B (observed)](#3514-romoffn-and-amsdos--rsx_romoff-fc20-rsx_amsdos-fc3b-observed)
+    - [3.5.15 Relative files: `|FILES`, `|OPEN`, `|FIELD`, `|GET`, `|PUT`, `|CLOSE` — &CE5B-&D329 (observed)](#3515-relative-files-files-open-field-get-put-close--ce5b-d329-observed)
+    - [3.5.16 `|CPM[,n]` — `rsx_cpm` &C32B (observed, the RSX side only)](#3516-cpmn--rsx_cpm-c32b-observed-the-rsx-side-only)
+    - [3.5.17 Hidden RSX &81-&89 — the disc BIOS functions (observed)](#3517-hidden-rsx-81-89--the-disc-bios-functions-observed)
+    - [3.5.18 `|XMON` — `rsx_xmon` &ED20 (observed 2026-10-25/26, from BASIC and under CP/M)](#3518-xmon--rsx_xmon-ed20-observed-2026-10-2526-from-basic-and-under-cpm)
+- [4. Layer 2 — DOS (BASIC environment)](#4-layer-2--dos-basic-environment)
+  - [4.1 Workspace and file headers](#41-workspace-and-file-headers)
+  - [4.2 Reading — observed](#42-reading--observed)
+  - [4.3 Writing — observed](#43-writing--observed)
+  - [4.4 Catalog (CAT and `|DIR`) — observed](#44-catalog-cat-and-dir--observed)
+  - [4.5 Internal BDOS](#45-internal-bdos)
+  - [4.5a The BASIC disc commands, walked through — observed (2026-10-25)](#45a-the-basic-disc-commands-walked-through--observed-2026-10-25)
+  - [4.5b Error situations and the turnkey start — observed (2026-10-25)](#45b-error-situations-and-the-turnkey-start--observed-2026-10-25)
+  - [4.6 Errors and messages — observed](#46-errors-and-messages--observed)
+- [5. Layer 3/4 — the disc BIOS (shared by both environments)](#5-layer-34--the-disc-bios-shared-by-both-environments)
+  - [5.1 Set-up — observed](#51-set-up--observed)
+  - [5.2 Disc functions](#52-disc-functions)
+  - [5.3 Sector functions = hidden RSXs &81-&89](#53-sector-functions--hidden-rsxs-81-89)
+  - [5.4 Hardware](#54-hardware)
+- [6. CP/M environment](#6-cpm-environment)
+  - [6.1 `|CPM` and `|CPM,1`](#61-cpm-and-cpm1)
+  - [6.2 The two jumpblocks](#62-the-two-jumpblocks)
+  - [6.3 BIOS entry handler — observed](#63-bios-entry-handler--observed)
+  - [6.4 Character I/O — `bios_char_io` &C630, `char_io_table` &C652 (observed 2026-10-25)](#64-character-io--bios_char_io-c630-char_io_table-c652-observed-2026-10-25)
+  - [6.5 Disc functions and WBOOT — `bios_wboot` &C34B → `wboot_body` &C4AA (observed)](#65-disc-functions-and-wboot--bios_wboot-c34b--wboot_body-c4aa-observed)
+  - [6.6 Step rates: VDOS's SETUP DISC block against AMSDOS's (observed)](#66-step-rates-vdoss-setup-disc-block-against-amsdoss-observed)
+  - [6.7 Cold boot and the boot sectors — `cpm_cold_boot` &C3F6 (observed)](#67-cold-boot-and-the-boot-sectors--cpm_cold_boot-c3f6-observed)
+  - [6.8 Extended jumpblock — all 21 entries observed (2026-10-25)](#68-extended-jumpblock--all-21-entries-observed-2026-10-25)
+- [7. RAM map](#7-ram-map)
+  - [7.1 BASIC environment (group `vdos`, workspace &BE00-&BFFF)](#71-basic-environment-group-vdos-workspace-be00-bfff)
+  - [7.2 BASIC 1.0 (group `basic`)](#72-basic-10-group-basic)
+  - [7.3 CP/M environment (group `cpm`)](#73-cpm-environment-group-cpm)
+  - [7.4 One RAM, two meanings](#74-one-ram-two-meanings)
+- [8. Corrections to the earlier sources](#8-corrections-to-the-earlier-sources)
+  - [8.0 VDOS behaviour that programs written for AMSDOS / the firmware manual may not expect](#80-vdos-behaviour-that-programs-written-for-amsdos--the-firmware-manual-may-not-expect)
+  - [8.1 Header pass and check of the static decoding (todo Part C, 2026-10-25)](#81-header-pass-and-check-of-the-static-decoding-todo-part-c-2026-10-25)
+- [9. Open questions and next steps](#9-open-questions-and-next-steps)
 
 ---
 
@@ -29,7 +98,7 @@ VDOS works in **two environments**, which never run at the same time:
 - **BASIC (the "VDOS part"):** the CPC firmware and BASIC run. VDOS replaces AMSDOS's disc
   handling (the CAS jumpblock), adds RSX commands and a turnkey start.
 - **CP/M:** `|CPM,1` starts Vortex's own 44K CP/M 2.2 from disc. The CP/M BDOS and CCP come
-  from the disc, and the ROM provides the **BIOS**.
+  from the disc, and Athe ROM provides the **BIOS**.
 
 Under both runs the same layered code:
 
@@ -76,7 +145,8 @@ So every byte has a "code" value and a "data" value, and only running the code t
 is meant. CPC X-Ray decodes on every read and records which kind of access each byte had (the
 access map `vdos211x.m1map`).
 
-Access map as of 2026-10-26 09:58 (after the XMON I test; `project/vdos211x.m1map`):
+Final access map, 2026-10-26 (`project/vdos211x.m1map`; the generated source states the same
+counts in its header):
 
 | Byte class | Count | Share |
 |---|---|---|
@@ -87,7 +157,7 @@ Access map as of 2026-10-26 09:58 (after the XMON I test; `project/vdos211x.m1ma
 
 Of the 34 never-read bytes, 26 lie in the |XMON block &EA9E-&FD59 and 8 outside it - all on the
 ignore list `project/never_read_ignore.md`
-(9.6).
+(chapter 9). So every byte outside the ignore list has been run or read in the emulator.
 
 Consequences for the source:
 
@@ -103,30 +173,44 @@ Consequences for the source:
 |---|---|---|---|
 | &C000-&C003 | header: background ROM, mark 1, version &21, modification 3 | – | observed (see note) |
 | &C004 | pointer to `rom_name_table` (&E9E2) | 1 | observed |
-| &C006-&C092 | `rom_jumpblock`: ROM init + 46 RSX JPs (37 visible commands, then hidden &81-&89) | 1 | partly observed |
-| &C093-&C0D1 | extended BIOS jumpblock (21 JPs), copied to &BE80 by `\|CPM,1` | 6 | observed |
-| &C0D2-&C104 | CP/M 2.2 BIOS jumpblock (17 JPs), copied to &0500 / &AC00 | 6 | observed |
-| &C105-&C12C | DOS indirections + `basic_error_patch`, copied to &BE8F | 2/1 | observed |
+| &C006-&C092 | `rom_jumpblock`: ROM init + 46 RSX JPs (37 visible commands, then hidden &81-&89) | 1 | observed (3.5) |
+| &C093-&C0D1 | extended BIOS jumpblock (21 JPs), copied to &BE80 by the CP/M cold boot | 6 | observed (6.8) |
+| &C0D2-&C104 | CP/M 2.2 BIOS jumpblock (17 JPs), copied to the BIOS base (&AC00) by WBOOT | 6 | observed (6.2, 6.5) |
+| &C105-&C12C | DOS indirections + `basic_error_patch`, copied to &BE8F | 2/1 | observed, except the CALL-token branch of the patch (3.3) |
 | &C12D-&C153 | `cas_jump_table` (13 JPs) | 1 | observed |
-| &C154-&C1A5 | XPBs `xpb_3inch`, `xpb_vortex`, `dph_templates` | 5 | observed |
-| &C1A6-&C1AF | `time_constants_default` | 5 | observed |
-| &C1B0-&C1C1 | `bios_set_cmnd_buffer` | 6 | read |
+| &C154-&C185 | XPBs `xpb_3inch`, `xpb_vortex` | 5 | observed |
+| &C186-&C1A5 | `dph_templates` (two DPHs with workspace offsets) | 5 | observed |
+| &C1A6-&C1AF | `time_constants_default`, `specify_bytes`, `delay_ms_loops` | 5 | observed |
+| &C1B0-&C1C1 | `bios_set_cmnd_buffer` (extended BIOS SET CMND BUFFER) | 6 | observed (6.4) |
 | &C1C2-&C1E8 | `cas_dispatcher` | 1 | observed |
-| &C1E9-&C31C | `rom_init`, KM DISARM BREAK hook, `post_boot_setup`, HELLO loader (copied to &BF00) | 1 | observed |
-| &C31D-&C3F5 | `\|CPM` entry, CP/M BIOS functions, BIOS entry handler, CP/M interrupt | 6 | partly observed |
-| &C3F6-&C574 | `\|CPM,1` boot (copies the jumpblocks, sets up CP/M) | 6 | partly observed, open |
-| &C575-&C615 | `disc_init`, drive tables, retry count | 5 | observed |
-| &C616-&C7C5 | CP/M character I/O, SIO driver | 6 | partly read |
-| &C7D5-&CC83 | disc BIOS (SELDSK, READ, WRITE, sector functions, FDC) | 5 | partly observed, mostly open |
-| &CC84-&CE5A | `bios_set_message`, messages printing, utilities, motor | 5/2 | observed |
-| &D32A-&DA6B | CAS functions and the catalog | 2 | observed |
-| &DCAE-&DF45 | header set-up, entry checks, internal BDOS call layer, error exits | 2 | observed |
-| &DF46-&E731 | file name parser, internal BDOS functions (open, close, search, ...) | 2 | names only, bodies open |
+| &C1E9-&C31C | `rom_init`, `load_workspace_iy`, KM DISARM BREAK hook, `post_boot_setup`, HELLO loader (copied to &BF00) | 1 | observed |
+| &C31D-&C3F5 | `bios_boot`, `rsx_cpm`, the CP/M BIOS disc functions, the BIOS entry handlers, `bios_interrupt`, `bios_enter_firmware` | 6 | observed; `jp` &C325 unreachable (3.5.16) |
+| &C3F6-&C574 | `cpm_cold_boot`, `install_entry_handler`, `boot_sector_number`, `cpm_back_to_basic`, WBOOT (`wboot_body`), `flush_host_buffer` | 6 | observed (6.5-6.7); `jp` &C49B unreachable |
+| &C575-&C615 | `disc_init`, retry count, `setup_drive_tables`, `copy_xpb` | 5 | observed |
+| &C616-&C717 | CP/M character I/O (`bios_char_io`, `char_io_table`, console and printer routines) | 6 | observed (6.4) |
+| &C718-&C7D4 | serial interface (Z80 DART, 8253) | 6 | observed by I/O injection (6.4) |
+| &C7D5-&CC83 | disc BIOS: SELDSK with format detection, deblocking READ / WRITE, sector functions, FDC driver, drive and XPB access | 5 | observed (error paths by FDC result injection, 4.5b); `drive_a_flag` &CC28 is never called (5.2) |
+| &CC84-&CE5A | `bios_set_message`, the J/N dialog, message printing, utilities, `disc_begin` / `disc_end`, motor ticker, `bios_set_reg_save`, motor off | 5/2 | observed |
+| &CE5B-&D329 | relative files: `\|OPEN`, `\|CLOSE`, `\|FIELD`, `\|GET`, `\|PUT`, `\|FILES` and helpers | 1 | observed (3.5.15) |
+| &D32A-&D723 | CAS functions (input, output) | 2 | observed (4.2, 4.3) |
+| &D724-&D794 | `\|DISC` … `\|TAPE.OUT`, `\|A`, `\|B` | 1 | observed (3.5.5, 3.5.11) |
+| &D795-&DA6A | `\|DIR`, `\|DERROR`, CAS CATALOG and the catalog helpers | 1/2 | observed (3.5.1, 3.5.8, 4.4) |
+| &DA6B-&DCAD | `\|REN`, `\|ERA`, `\|CODE`, `\|ATTRIBUT`, `\|USER`, `\|SELECT`, `\|RESET`, `\|X`, `\|FORMAT` | 1 | observed (3.5.2-3.5.10) |
+| &DCAE-&DCC4 | `bios_select_format` (hidden RSX &83) | 5 | observed (3.5.17) |
+| &DCC5-&DDF5 | header set-up, open checks, `cas_entry_setup`, RSX parameter helpers, `crypt_record` | 2 | observed |
+| &DDF6-&DF45 | internal BDOS call layer, drive select and login, error exits | 2 | observed (4.5, 4.6) |
+| &DF46-&E042 | file name parser, `delimiter_table` | 2 | observed (4.5) |
+| &E043-&E731 | internal BDOS functions (Vortex's implementation after DR's CP/M 2.2 BDOS) | 2 | observed; the two-byte block maps with a test DPB (4.5) |
 | &E732-&E7BE | small helpers, file extension table | 2 | observed |
 | &E7BF-&E9E1 | `message_table` (62 messages, German) | 2 | observed |
-| &E9E2- | `rom_name_table` (RSX names, bit 7 = last character) | 1 | observed |
-| rest | other RSX commands (relative files, FORMAT, ...) | 1 | observed (3.5) |
-| &EA9E-&FD59 | `\|XMON`, the Z80 monitor with its disc monitor | 1 | start, Z, X, D, Y, L group 1 observed (3.5.18); other commands open |
+| &E9E2-&EA9D | `rom_name_table` (RSX names, bit 7 = last character) | 1 | observed |
+| &EA9E-&ED1F | `\|XMON` disc monitor (@); &ED12-&ED1F = 14 × &00, free space | 1 | observed (3.5.18), except two dead instructions |
+| &ED20-&FC1F | `\|XMON`: start, command loop, the commands, disassembler tables | 1 | observed (3.5.18), except unused table entries |
+| &FC20-&FC8D | `\|ROMOFF`, `\|AMSDOS`, `rom_off_bit`, start program `romoff_start` (copied to &4001) | 1 | observed (3.5.14) |
+| &FC8E-&FD59 | `\|XMON`: low-RAM save, RAM reader (copied to &0080), exit to BASIC, commands A and C | 1 | observed (3.5.18) |
+| &FD5A-&FE73 | `\|FAST` (`rsx_fast`, `fast_install`, `fast_write_char`) | 1 | observed (3.5.12) |
+| &FE74-&FFBF | `\|ROMCAT` with its two RAM helpers (copied to &BF00) | 1 | observed (3.5.13) |
+| &FFC0-&FFFF | `rom_tail_copy`: a scrambled duplicate of &FF40-&FF7F | – | unreachable, read once as data on purpose (8.1) |
 
 Note on the version: the header bytes `01 21 03` mean mark 1, version 2.1 (BCD) and
 modification 3. CPC X-Ray shows them in decimal as "1.333".
@@ -158,8 +242,11 @@ Two other cases:
   (&A864), puts the far address `cas_dispatcher` / ROM 5 at workspace+&18B (&A88B) and writes
   the CAS entries itself as `RST 3 / defw &A88B` (`DF 8B A8`). HIMEM is &A67B, as with AMSDOS;
   banner and CAT work.
-- **VDOS as ROM 0** (read, not run): VDOS starts CP/M instead of BASIC (`rom_init_foreground`
-  → `cpm_cold_boot` &C3F6).
+- **VDOS as ROM 0** (**observed** 2026-10-26 in its own machine, `output/machine_vdos_rom0.toml`:
+  OS + a copy of VDOS in slot 0, no BASIC, no AMSDOS): the firmware calls `rom_init` as the
+  foreground ROM, `jp z,rom_init_foreground` → MC START PROGRAM `cpm_cold_boot` (&C3F6), and
+  VDOS's 44K CP/M starts at once (`A>`). The run read no ROM byte that the main map did not
+  already know, and the byte classes did not conflict (6.7).
 
 **Deferred set-up.** BASIC initialises its own indirections after the ROM walk, so VDOS cannot
 patch them in `rom_init`. Instead (**observed**):
@@ -188,11 +275,14 @@ indirection. 2.11-X uses the KM DISARM BREAK hook instead.
 3. Tries `CAS IN OPEN "HELLO"` and closes the file again.
 4. Switches the messages back on.
 
-If HELLO exists, it far-calls BASIC's routine &E9CF in ROM 0 with HL = `"HELLO"<0>`. Research
-says this is RUN.
+If HELLO exists, it far-calls BASIC 1.0's routine &E9CF in ROM 0 with HL = `"HELLO"<0>`: the
+routine behind `RUN "file"`. It opens the file; a binary file goes to MC BOOT PROGRAM, a BASIC
+program is loaded and run.
 
-- **Observed:** the path where no HELLO exists.
-- **Read:** the RUN path.
+- **Observed:** both paths. Without HELLO, BASIC shows `Ready`. With `SAVE "HELLO"` and a reset,
+  "HELLO STARTED" appears without any input (4.5b). A write-protected disc also works, through the
+  HELLO loader's own branch for the GET STATUS error (3.5.17).
+- **Never run:** the `ret` after the FAR CALL, because RUN does not return.
 
 ### 3.3 String parameters for RSX commands on BASIC 1.0 — `basic_error_patch` (&BEA1, RAM)
 
@@ -205,6 +295,11 @@ accumulator (`basic_vacc` &B0C2) as the parameter value, which is what `@a$` wou
 drops the error path and lets BASIC go on.
 
 **Observed** with `|DIR,"*.COM"`: the directory was listed correctly.
+
+- **Never run:** the CALL-token test (`cp #83 / ret nz`, &BEAE-&BEB0 in the RAM copy). Every
+  test used a `|` statement. A test with `CALL &xxxx,"text"` is still open (todo 2).
+- **Side effect:** the patch never releases BASIC's temporary string. After a few direct strings,
+  BASIC reports "String expression too complex" (3.5.15, finding 5).
 
 ### 3.4 CAS dispatcher — &C1C2
 
@@ -264,8 +359,9 @@ ROM" (default 0). What it does (**observed**):
   cp (hl)` of a RAM test, not the address). It is an interface for outside code, e.g. a
   program that wants to catch one CAS call.
 - **The owner's reading (2026-10-25):** a way to define your own entry into the ROM (or RAM) and
-  reach it with an ordinary CAS call. The write breakpoint stays on during the |XMON tests,
-  in case XMON uses it.
+  reach it with an ordinary CAS call. The write breakpoint stayed on during the |XMON tests;
+  XMON does not set it either. In the complete source only `cas_dispatcher` reads and clears
+  &BE77 (besides the clear of &BE01-&BF00 in `disc_init`).
 
 ### 3.5 RSX commands
 
@@ -290,8 +386,9 @@ Each command is worked through in the same way:
 breakpoint on &BE77 (`cas_oneshot_ptr`) stays set, to catch any code that sets the hook. cpcxray loses
 breakpoints when the GUI restarts, so the breakpoint is set again after every restart.
 
-Done: **all RSX commands except the `|XMON` commands** (3.5.1-3.5.17; XMON start 3.5.18). Everything in their code has run,
-except the few places that are named in the sections with the reason why they cannot run.
+Done: **all RSX commands, `|XMON` included** (3.5.1-3.5.18; `|XMON` finished 2026-10-26). Everything
+in their code has run, except the few places that are named in the sections with the reason why they
+cannot run (all on the ignore list, chapter 9).
 
 #### 3.5.1 `|DIR[,"name"]` — `rsx_dir` &D795 (**observed**)
 
@@ -962,7 +1059,7 @@ The manual lists the error messages 39-45, 53 and 55. |GET needs `@`; |PUT also 
 - **No parameter, or n = 0** (low byte): FAR CALL to AMSDOS's own CP/M boot (`cpm_amsdos_boot`,
   ROM 7 &C1DC). From then on VDOS is not involved.
 - **n = 1 / 2:** `drives_swapped` = 0 / 1, then `rom_init_foreground` → MC START PROGRAM with
-  `cpm_cold_boot` (Part B, todo).
+  `cpm_cold_boot` (6.7).
 - **Other n:** Eingabefehler.
 
 **Tests:**
@@ -977,9 +1074,11 @@ The manual lists the error messages 39-45, 53 and 55. |GET needs `@`; |PUT also 
 
 **Differences from the manual:** the CP/M banner reads 07/86 (2.0: 03/86).
 
-**Unobserved segments (step 4):** `jp l_c48a` (#C325) after the FAR CALL into AMSDOS. It would
-only run if AMSDOS's boot returned; with this AMSDOS it does not, even on a disc that cannot be
-booted.
+**Unobserved segments (step 4):** `jp cpm_back_to_basic` (#C325-#C327) after the FAR CALL into
+AMSDOS. It would only run if AMSDOS's boot returned. It cannot: AMSDOS &C1DC starts with
+`ld sp,#C000`, so the FAR CALL's return address is gone, and then it boots or retries for ever
+(observed even on a disc that cannot be booted). No jump, call or word points to &C325. It is
+unreachable and on the ignore list (2026-10-26).
 
 **`cas_oneshot_ptr` under CP/M:** the one-shot pointer cannot work there. CP/M programs never call
 CAS, and `cpm_cold_boot` clears it with `disc_init`. Writes under CP/M are only logged.
@@ -1020,19 +1119,19 @@ BC, DE and HL come back unchanged from the sector functions (the `disc_begin` fr
   screen mode.
 
 **Unobserved segments (step 4):** none in the nine routines and the RSX jumpblock entries
-&C080-&C09A. `bios_set_reg_save` (#CE2A, extended BIOS only, no RSX) remains for Part B.
+&C080-&C09A. `bios_set_reg_save` (#CE27, extended BIOS only, no RSX) was observed under CP/M (6.8).
 
-#### 3.5.18 `|XMON` — `rsx_xmon` &ED20 (start, command recognition, Z, X, D, Y and L group 1 **observed** 2026-10-25/26; the other commands are open)
+#### 3.5.18 `|XMON` — `rsx_xmon` &ED20 (**observed** 2026-10-25/26, from BASIC and under CP/M)
 
-**Status (2026-10-26):**
+**Status (final, 2026-10-26):**
 
 | Command | State |
 |---|---|
-| start, `*` prompt, command recognition, ESC exit | observed |
+| start, `*` prompt, command recognition, ESC exit | observed from BASIC and under CP/M (XMON.COM; ESC = warm boot) |
 | Z (RAM bank) | completely run |
 | X (firmware ROM switch) | observed |
 | D (dump) | completely run, except a start at &FFxx (would read ROM 5) |
-| Y (ROM select) | observed from BASIC (&FF, &07, ESC); CP/M branch open |
+| Y (ROM select) | observed from BASIC (&FF, &07, ESC) and under CP/M (does nothing); open: the purpose of the second gate-array value |
 | L (disassembler) | **complete** (base, CB, ED, DD/FD, DD CB/FD CB, count mode, pause); only the unused table entries stay never read |
 | R (registers) | **complete** (show, edit with RETURN / ',' / non-hex key / ESC) |
 | P (printer echo) | **complete** except a busy printer (cpcxray reports it ready) |
@@ -1044,19 +1143,20 @@ BC, DE and HL come back unchanged from the sector functions (the `disc_begin` fr
 | T (trace) | **complete** (all paths; 6 bugs / weaknesses observed) |
 | M (move) | **complete** (bug in the overlapping copy) |
 | S (substitute) | **complete** |
-| I (load a file) | **complete** from BASIC (disc); tape and the CP/M branch open |
-| O (save a file) | **complete** from BASIC (disc; bug: ESC leaves the file open); tape and the CP/M branch open |
-| @ (disc monitor) | **complete** from BASIC (all 12 commands, `>>`, `E:xx`); only the CP/M branches open; bug: T / G keep an invalid position |
+| I (load a file) | **complete** from BASIC (disc); not observed: the tape (no tape image) and the refusal under CP/M (read) |
+| O (save a file) | **complete** from BASIC (disc; bug: ESC leaves the file open); not observed: the tape and the refusal under CP/M (read) |
+| @ (disc monitor) | **complete** from BASIC (all 12 commands, `>>`, `E:xx`) and its BIOS branches under CP/M; bug: T / G keep an invalid position |
 
 `|XMON` starts Vortex's Z80 machine-code monitor. The manual describes all its commands:
-A, @ (disc monitor), B, C, D, F, G, I, L, M, O, P, R, S, T, X, Y and ESC. The owner started it
-from BASIC. Observed so far: the start, up to the waiting `*` prompt.
+A, @ (disc monitor), B, C, D, F, G, I, L, M, O, P, R, S, T, X, Y and ESC. It was started from
+BASIC (`|XMON`) and under CP/M (XMON.COM, see "XMON under CP/M" below). The subsections follow
+the order of the work. Every bug found is also in `project/bugs.md` (entries 14-25).
 
 | Step | Routine | Observed |
 |---|---|---|
-| &BE00 = 0, AF (A = 0) and BC on the caller's stack | `rsx_xmon` | ran (meaning of &BE00 open) |
+| &BE00 = 0, AF (A = 0) and BC on the caller's stack | `rsx_xmon` | ran; &BE00 is the disc monitor flag (&FF while @ runs, see @) |
 | MODE 2 and `rsx_fast` | `rsx_xmon` | screen cleared, MODE 2 |
-| From BASIC or CP/M? | `xmon_cpm_mode` &EB22: A = &BEDD, Z = BASIC | Z (&BEDD = 0); the CP/M branch &ED34-&ED3E has not run |
+| From BASIC or CP/M? | `xmon_cpm_mode` &EB22: A = &BEDD, Z = BASIC | Z from BASIC (&BEDD = 0); under CP/M (&BEDD = &FF, set by XMON.COM) the branch &ED34-&ED3E prints `(0100  0000  0100)` before the prompt |
 | Clear &BEC9 (X switch: RAM at &0000) and &BEE0; clear &BF00-&BF17 | `xmon_init` &ED3F | the 24 bytes are 0 |
 | The ROM shown at &C000 | `xmon_rom` &BEC8 | 5 |
 | Copy RAM &0080-&0094 to &AD76 | `xmon_save_low_ram` &FC8E | taken from RAM (all 0), not from the firmware ROM; OUT to the gate array with C' bit 5 cleared changes no ROM bit |
@@ -1075,9 +1175,10 @@ from BASIC. Observed so far: the start, up to the waiting `*` prompt.
    runs on the caller's stack, with DE = the return address &EDA1. This is the same as the
    remembered "push hl / ret", done with one register swap. Not found: `ex de,hl / ret` back to
    &EDA1, which prints &08 (back), &10 (delete) and &07 (beep), then waits for the next key.
-4. ESC (read, not run): `pop af` takes the byte that `rsx_xmon` pushed (A = 0) and, below `@`,
+4. ESC (observed): `pop af` takes the byte that `rsx_xmon` pushed (A = 0) and, below `@`,
    calls TXT RESET. From BASIC it ends in `xmon_exit_basic` (&FCA8: clears BASIC's input buffer
-   &ACA4, 200 bytes, then RET to the RSX caller); under CP/M it does RST 0.
+   &ACA4, 200 bytes, then RET to the RSX caller, "Ready"); under CP/M it does RST 0 (&ED91):
+   &0000 = JP WBOOT, a warm boot back to `A>`.
 
 | Key | Routine | | Key | Routine | | Key | Routine |
 |---|---|---|---|---|---|---|---|
@@ -1099,8 +1200,10 @@ shows bank + 1 as the default (observed: &22 -> "Z03", RETURN keeps it).
 - `xmon_input_byte` shows the default without printer echo (`xmon_hex_byte_quiet` &FA1B). Each hex
   digit (`xmon_hex_digit` &EE8D) is shifted in from the right and shown in place; RETURN ends.
 - Every command ends in `xmon_command_done` (&EE80): a new line, then the `*` prompt. If &BE00 is
-  not 0, it goes to &EABB instead (read: back into the disc monitor).
-- **XMON's memory access** (&FB7C, read): it copies 21 bytes of code from &FCB0 to RAM &0080
+  not 0, it goes to `xdm_status_prompt` (&EABB) instead, back into the disc monitor (observed with
+  ESC in B's input inside @).
+- **XMON's memory access** (&FB7C; observed with D and Y, details there): it copies 21 bytes
+  of code from &FCB0 to RAM &0080
   (that is why `xmon_save_low_ram` keeps &0080-&0094 at &AD76) and writes `xmon_bank` to
   **port &FBBD**, the bank port of the Vortex RAM expansion (owner: bits 7/6 ignored, bit 5 = on,
   bits 2-0 = bank). It then
@@ -1156,8 +1259,11 @@ with 0 the RAM (observed with D0000,003F both ways; with X off &0030 shows XMON'
   - Y + ESC: `xmon_rom` is kept (&FA5C / &FA5D);
   - a non-hex key in `xmon_input_byte` (&FA67): it only beeps (`xmon_hex_digit` prints &07,
     NC) and is ignored.
-- Open: the CP/M branch of Y (&EDFF); the purpose of the second gate-array value with bits 6/5; the non-hex key in
-  `xmon_input_word` (&FAAC).
+- Observed later: the non-hex key in `xmon_input_word` (&FAAC, in R) and the CP/M branch (&EDFF):
+  under CP/M Y prints nothing and changes nothing, so `xmon_rom` stays VDOS (5). Under CP/M XMON's
+  memory commands on &C000-&FFFF therefore always read VDOS itself.
+- Open: the purpose of the second gate-array value with bits 6/5 set (the same question as for
+  bits 5 / 6 in `xmon_write_byte`, see A).
 
 **L — the disassembler** (group 1 tested 2026-10-25/26: all 244 base opcodes &00-&FF without
 CB / DD / ED / FD, loaded at &4000 from `output/xmon_l/base_opcodes.bin`):
@@ -1194,8 +1300,8 @@ CB / DD / ED / FD, loaded at &4000 from `output/xmon_l/base_opcodes.bin`):
   bytes`. The comments were computed from the decoded table bytes
   (`output/xmon_l/table_comments.txt`, 188 entries). They also mark the prefix entries
   (CB / DD / ED / FD = `FF FF FF`, not used), the RST inline word and the &F9 bug.
-  - The entries of `xmon_opcodes_00` and `xmon_opcodes_c0` have run (group 1). Those of
-    `xmon_opcodes_ed40` are decoded statically only (read: only ED &49) and wait for the ED group.
+  - The entries of `xmon_opcodes_00` and `xmon_opcodes_c0` have run in group 1, and those of
+    `xmon_opcodes_ed40` in the ED group (below).
   - Some entries show as text although the range is classified `byte_data`: the generator
     writes a run of printable bytes ending in a bit-7 byte as a string. Examples: &20 JR NZ,e =
     `"_#","{"+#80` = &5F &23 &FB (in the ROM, scrambled: &7F &03 &DB); &28 JR Z,e; and
@@ -1407,7 +1513,7 @@ keeps the switch in `xmon_printer_saved` (&BEFE). Not observed: P with a busy pr
   puts `xmon_run_byte` back at `xmon_run_address`, drops the FAR CALL frame (observed on the stack:
   `B9FC 0000 0586 0035`, then the IY from &0030, then the RST return address), keeps IY, PC
   (return address - 1) and SP, returns to XMON's stack and shows the registers. Then the trace
-  count is counted down: negative -> `*` prompt (G); else the next T step (&F947, open).
+  count is counted down: negative -> `*` prompt (G); else the next T step (&F947, see T).
 - Observed: B1 = 4005, `G4000` -> stop at 4005 with `1200 3456 0000 0000 0000 0000 BF80 4005`
   (&4005 = F7 and &0000 = F7 while running, both put back; stack frame as above); B1 = 0,
   `G4000` -> stop at the program's own RST 6, XP = 4006 (the PC points at the F7 itself: a second
@@ -1542,8 +1648,10 @@ nothing written):
   L T S B R W D C A F P G - **F and G are not in the manual**, P is the main monitor's
   `xmon_cmd_printer`); an unknown letter ('Z' observed) is erased again with &08 / &10.
 - `xdm_exit` (&EAE7): `flush_host_buffer`, `sek_drive` and `messages_off` restored, &BE00 = 0,
-  &BE04 = &FF, `*` (observed). &BE09 keeps &BFF0 - `bdos_dph` is not restored (harmless under
-  BASIC; under CP/M not checked).
+  &BE04 = &FF, `*` (observed). &BE09 keeps &BFF0 - `bdos_dph` is not restored. That is harmless:
+  under BASIC every internal BDOS call sets it again when it selects the drive
+  (`bdos_select_fcb_drive`, read), and under CP/M (observed, &BE09 left at
+  &4FFA) the BDOS from the disc does not use VDOS's `bdos_dph`.
 - 279 bytes became known by the start alone (|XMON 680 -> 401 never read), 0 conflicts.
 
 **@ — the 12 disc monitor commands** (2026-10-26, from BASIC; buffer set to &4000 first; W only on
@@ -1573,8 +1681,26 @@ the B: copy, in memory, the original record written back; A: untouched; a snapsh
 - &ED12-&ED1F: 14 bytes, raw 00, no reference found - most likely free space (todo 3). Run on
   purpose (owner's request: PC = &ED12, breakpoint at &ED20): 14 NOPs, registers unchanged; now M1
   and shown as `nop` in the source.
-- Never read in &EA9E-&ED1F now: the dead call &EAB8, the CP/M branches &EB31 / &EB44 / &EBA8
-  (XMON under CP/M - last), and the dead `jp` &ECFA.
+- Never read in &EA9E-&ED1F: only the dead call &EAB8 and the dead `jp` &ECFA (both on the ignore
+  list). The CP/M branches &EB31 / &EB44 / &EBA8 were observed under CP/M (below).
+
+**XMON under CP/M** (2026-10-26; `|CPM,2`, the Vortex disc copy as A:, analysis on only while VDOS
+code ran):
+- **XMON.COM** (on the Vortex system disc) is the CP/M front end. It was checked first: it reads
+  only the word at &C004, the name table and one jumpblock operand of the ROM. It sets
+  `xmon_cpm_flag` (&BEDD) = &FF and SP = &5000, finds "XMON" in the name table and jumps to the
+  address of its jumpblock entry, with BC = the length of a file it loaded (0 without a file
+  name). So **XMON.COM is what sets &BEDD to &FF**; the ROM only clears it (`disc_init`).
+- `rsx_xmon` then takes the CP/M branch (&ED34-&ED3E) and prints `(0100  0000  0100)` (TPA start,
+  length 0, TPA start) before the `*`.
+- **Y** does nothing under CP/M (`*Y`, new line, `*`; `xmon_rom` stays 5).
+- **@** uses the CP/M BIOS instead of VDOS's DOS routines: `bios_seldsk` at the start (DPH
+  &AFA6, status line `L:00  T:02  S:00  B:AD26  G:00` - the workspace is at IY = &AB68 under
+  CP/M, 6.3), `bios_read` for R and `bios_write` for W (a free record of the disc copy written,
+  read back and restored). ESC from @ goes back to `*`.
+- **ESC** at `*`: RST 0 (&ED91) → `jp cpm_wboot` → `A>`.
+- **I and O** refuse to work under CP/M (`jp nz,xmon_command_done`, read; no CAS jumpblock there).
+  This branch was not tried.
 
 Research (`research/vdos211x.asm`), checked:
 
@@ -1593,18 +1719,21 @@ Research (`research/vdos211x.asm`), checked:
   - &BEDD CP/M flag 0 = VDOS / &FF = CP/M, &BEDE SP at entry, &BEF8 user SP;
   - &BF00 the 24-byte breakpoint work area, &BF80 the monitor stack.
 
-  As variables now: `xmon_rom`, `xmon_firmware_rom`, `xmon_break_far`, `xmon_cpm_flag`,
-  `xmon_saved_sp`, `xmon_user_sp`, `xmon_break_area`. The rest of the tables (disc monitor
-  &BEC1-&BEC7, the command addresses &BED3-&BED9, the user registers) waits until the
-  commands have run. &BE00 is not in the manual's tables.
+  All of the manual's monitor variables that 2.11-X uses are now named (7.1). No direct
+  reference in the ROM source: the disc monitor's drive / track / sector / buffer &BEC1-&BEC7
+  (the status line takes `sek_drive`, `sek_track`, `sek_record` and `dma_address` instead) and
+  the far address for FAST &BECD (|FAST uses `fast_write_far` &B1BE). &BE00, the disc monitor
+  flag, is not in the manual's tables.
 - **&BE77:** the write breakpoint was not set during this start (lost with the GUI restart).
   Afterwards &BE77 was still 0, so the start left nothing there. Set again for the command tests.
 - **Now answered:**
   - why &0080-&0094 is saved: XMON puts its 21-byte RAM reader there (`xmon_ram_reader`, from
     &FCB0) and restores the RAM afterwards;
-  - the ESC exit from BASIC: observed (`pop af`, TXT RESET, `xmon_exit_basic`, "Ready"). The
-    RST 0 under CP/M is read only.
-- **Not checked yet:** who sets the CP/M flag &BEDD to &FF; the use of the user registers.
+  - the ESC exit from BASIC: observed (`pop af`, TXT RESET, `xmon_exit_basic`, "Ready"); the
+    RST 0 under CP/M: observed (warm boot, `A>`);
+  - who sets the CP/M flag &BEDD to &FF: XMON.COM (above);
+  - the use of the user registers: R shows and edits them, G and T load them before the program
+    runs and store them again at the breakpoint.
 
 ---
 
@@ -1646,8 +1775,9 @@ A **header** (IX) has this layout:
 - **`vdos_cas_in_direct`** reads full records straight to memory and the last part record
   through the record buffer.
 - **`vdos_cas_test_eof`** reads a character and puts it back.
-- **Protected files** (type bit 0) are decoded with `crypt_record`. It XORs with the `|CODE`
-  string &BE79/&BE7A or a ROM table (**read**, not run).
+- **Protected files** (type bit 0) are decoded with `crypt_record`. It XORs every byte with the
+  13-byte `crypt_table_13` and with either the 11-byte `crypt_table` or, after `|CODE,n`, the two
+  bytes of `code_key` (&BE79/&BE7A). **Observed** both ways (3.5.9).
 - **End of file — `eof_test_1a` (&BE7C):** with 0 only the physical end of the file counts;
   with &FF, &1A (CP/M end of file) also ends it. `|DERROR,3` sets 0, which is also the default
   after a reset. `|DERROR,2` sets &FF.
@@ -1671,7 +1801,9 @@ A **header** (IX) has this layout:
 - **`vdos_cas_out_close`** writes the rest of the buffer and closes the file. A name without an
   extension gets `.BAS` or `.BIN` by type. For non-ASCII files `out_write_header` writes the
   header as record 0 (24-bit length at +&40, checksum at +&43). Then `out_rename` renames .$$$
-  to the name; an existing file first becomes `.BAK` (**read**: that path was not run).
+  to the name; an existing file first becomes `.BAK`, and an older `.BAK` is deleted (**observed**,
+  4.5a). If the old file is R/O, the rename fails with "hat Schreibschutz" and the `.$$$` stays
+  (4.5b).
 - **`vdos_cas_out_abandon`** writes nothing; the .$$$ file stays.
 
 ### 4.4 Catalog (CAT and `|DIR`) — **observed**
@@ -1684,10 +1816,16 @@ A **header** (IX) has this layout:
   (`dir_insert_sorted`). Of a file with several extents only the last one is kept. SYS files are
   left out.
 - The listing is printed in columns as `NAME    .EXT   nK`, with `#` after read-only files.
-- `dir_next_line` pauses after 22 lines; ESC there ends the listing (**read**).
-- The last line reads e.g. "119K in  26 Files,  50K frei". The free space is counted from the
-  allocation vector of the BDOS copy of the drive's DPB (&BE0D-&BE23). The single fields are
-  read from the code and not yet checked one by one.
+- `dir_next_line` pauses after 22 lines; ESC there ends the listing and prints the space line at
+  once (**observed**, 3.5.1 and 4.5b).
+- The last line reads e.g. "119K in  26 Files,  50K frei" (`dir_print_free`). Both sizes refer
+  to the whole disc: free = the clear bits of the drive's allocation vector (`bdos_alv`, DSM + 1
+  bits), used = all blocks - free - the directory blocks (AL0/AL1), both converted to K with the
+  block shift. n counts the listed entries, an empty `.$$$` included. The space line appears in
+  many tests (3.5.1, 4.5a, 4.5b); the numbers were compared with the allocation vector in the
+  full-disc test and with the file sizes in the > 512K test (4.5b). That showed two display
+  weaknesses: up to 2K too much free space when the last ALV byte is used, and sizes over 512K
+  modulo 512K (`project/bugs.md` 6 and 7).
 
 ### 4.5 Internal BDOS
 
@@ -1712,7 +1850,7 @@ with `bdos_return` as its return address. The wrappers are `open_file`, `close_f
 | &E46A | `open_next_extent` (`open_reel`) |
 | &E4BB / &E4FA | read / write sequential, with `index_block`, `block_to_record`, `get_block` (free block next to the previous one), `seek_record` (record → track = record / SPT + OFF, sector via SECTRAN) |
 | &E680 | `read_dir`: next directory entry, read the record, directory checksum (CSV) |
-| &E5B2-&E67D | random read/write (`rseek`): read only, probably used by the relative files |
+| &E5B2-&E67F | `read_random` / `write_random` with `random_seek` (`rseek`): used only by the relative files (3.5.15, observed) |
 
 **VDOS changes against DR's BDOS:**
 
@@ -1724,6 +1862,16 @@ with `bdos_return` as its return address. The wrappers are `open_file`, `close_f
    wurde geschlossen" (`error_disc_changed` &DF17). Otherwise it logs the drive in again
    (`login_drive`), which also rebuilds the allocation vector. Both cases observed (4.5b).
 3. **Errors.** Read-only files and disc errors end the CAS call through VDOS's error exits.
+4. **Random access (bug).** `random_seek` marks a record in a missing extent with the return code
+   &FF and leaves through `set_file_write_flag`, which VDOS implements with `set 7,(hl)`. That
+   keeps the Z flag, so `read_random_body` reads anyway and overwrites the &FF. |GET therefore
+   never reports "Record leer" (3.5.15 finding 1, `project/bugs.md` 1).
+
+**Formats with more than 255 blocks.** The DR code for two-byte block numbers in the FCB
+(DSM ≥ 256) is in the ROM, but VDOS's own DPBs all have DSM < 256. It is used as soon as a user's
+driver installs its own DPH / DPB with DSM ≥ 256. **Observed** 2026-10-26 with a 2K-block DPB
+(DSM &15F) on drive B (`test_single_map`): CAT, SAVE of 18K, LOAD identical, `|ERA`. Only the
+module-16 error (a file of 8M) never ran.
 
 **File name parser** (VDOS's own, &DF46-&E02F):
 
@@ -1867,7 +2015,8 @@ outside hook, set nowhere in the ROM) ran with a test hook (3.4).
 `disc_init` (&C575) does the following:
 
 - switches all motors off and clears VDOS's fixed RAM &BE01-&BF00 (`drives_swapped` is kept);
-- sets up the motor ticker (`motor_event_block` &BE6D, routine `motor_event` &CE18, **open**);
+- sets up the event block of the motor ticker (`motor_event_block` &BE6D, routine
+  `motor_event` &CE18, class &80; see "Motor timing" in 5.2);
 - copies the default time constants and sends FDC SPECIFY (`bios_setup_disc`);
 - builds the DPHs and DPBs of both drives (`setup_drive_tables`);
 - sets the retry count to 16.
@@ -1901,18 +2050,29 @@ Below these functions:
 - **Sector I/O:** `fdc_sector_rw` (&C9DE) handles every sector transfer. It opens a disc
   operation (`disc_begin`: motor on, a frame so that every path ends in `disc_end`), seeks,
   sends the command and moves the data in non-DMA mode (`fdc_transfer`).
-- **Retries:** up to `retry_count` tries; every 4th try recalibrates first.
+- **Retries:** up to `retry_count` tries (default 16). After a failed try with bit 2 of the
+  tries left set (with 16 tries: 15-12 and 7-4 left), the drive's "head position known" bit is
+  cleared, so the next seek recalibrates first (`recalibrate` &CA0C). `recalibrate` has run
+  (access map); which tries recalibrate is taken from the code.
 - **Errors:** after the last try VDOS prints the error message and asks "- Wiederholen J/N ?".
   The message number is the low nibble of the FDC command: &06 "Lesefehler", &05
   "Schreibfehler", &0D "Formatierfehler". "Diskette fehlt" (&07) and "Diskette hat
-  Schreibschutz" (&08) come from the result check. This path is read from the code; there were
-  no disc errors in the tests.
-- **Motor timing:** one ticker (`motor_ticker` &BE67, `motor_event`) times both the motor-on
-  delay (flag bit 3 = running) and the motor-off delay.
+  Schreibschutz" (&08) come from the result check. J starts all tries again, N ends the
+  operation through `disc_end` with CY = 0. **Observed:** "Diskette fehlt" and write protection
+  with real disc images, read, write and seek errors by injecting FDC results (4.5b; a seek error
+  gives no message, only `Break`). With `messages_off` set the dialog is skipped and the answer is
+  N (`ded_silent`, 3.5.8).
+- **Motor timing** (observed): one one-shot ticker (`motor_ticker` &BE67, KL ADD TICKER) times
+  both delays. `disc_begin` starts it with the motor-on delay (0.8 s) and waits until
+  `motor_event` has set flag bit 3 (running) of drive A's flag byte; `disc_end` starts it again
+  with the motor-off delay (5 s), after which `motor_event` finds bit 3 set and switches the
+  motors off (`motors_off_now`). The delays are bytes 0-3 of `disc_time_constants`.
 - **XPB access:** `xpb_byte_address` caches the drive (`xpb_cache_drive` &BE04 and the two
   addresses after it). Every CAS call sets &BE04 to &FF, so the tables are looked up again.
 - **Drive flag bytes:** `drive_flag` (&CC2A) returns the flag byte of drive E (bits: 0 two
-  heads, 3 motors running, 4 multi-sector, 5 3" drive, 6 head position known).
+  heads, 1 CP/M system loaded once - drive A's byte, set by WBOOT after the banner (6.5),
+  3 motors running - drive A's byte, 4 multi-sector for one call, 5 3" drive, 6 head position
+  known).
   `drive_a_flag` (&CC28, `ld e,0`) is only a preload of `drive_flag` with drive A. It is
   **never called**, and why it exists is not known. Checked 2026-10-25:
   - no call or jump in the ROM and no jumpblock entry;
@@ -1931,12 +2091,12 @@ under CP/M.
 
 | RSX | Routine | What it does | Status |
 |---|---|---|---|
-| &81 | `bios_set_message` &CC84 | A = 0 messages on, &FF off; returns the old setting | read, fully commented |
+| &81 | `bios_set_message` &CC84 | A = 0 messages on, &FF off; returns the old setting | observed (3.5.17) |
 | &82 | `bios_setup_disc` &CBBE | 7 time constants + FDC SPECIFY | observed |
-| &83 | `bios_select_format` &DCAE | as AMSDOS (A = first sector number &41/&C1/&01 → `select_format`), plus A = &FF: address of drive E's flag byte, A = &FE: toggle `fast_flag` | read (the format selection ran via `detect_format`) |
+| &83 | `bios_select_format` &DCAE | as AMSDOS (A = first sector number &41/&C1/&01 → `select_format`), plus A = &FF: address of drive E's flag byte, A = &FE: toggle `fast_flag` | observed (3.5.17) |
 | &84 | `bios_read_sector` &C9C0 | E drive, D track, C sector (B last: multi-sector), HL buffer; FDC READ DATA (&66) | observed |
 | &85 | `bios_write_sector` &C9C7 | as &84, FDC WRITE DATA (&45) | observed |
-| &86 | `bios_format_track` &C9CE | E drive, D track, HL sector headers; FDC FORMAT (&4D) | read |
+| &86 | `bios_format_track` &C9CE | E drive, D track, HL sector headers; FDC FORMAT (&4D) | observed (3.5.10, 3.5.17) |
 | &87 | `bios_move_track` &CAA8 | E drive, D track (seek) | observed |
 | &88 | `bios_get_status` &CB79 | SENSE DRIVE STATUS of unit A (as passed; `drives_swapped` not applied), A = ST3 | observed |
 | &89 | `bios_set_retry_count` &C5A4 | A = new count, returns the old one | observed |
@@ -1952,6 +2112,9 @@ two extra VDOS functions.
 | motor port | &FA7E (`motor_off` &CE35) | observed |
 | retries | `retry_count` &BE64 | observed |
 | time constants | `disc_time_constants` &BE44-&BE4A | observed |
+| Z80 DART (serial) | control &FADD / &FADF, data &FADC / &FADE | observed by I/O injection (6.4) |
+| 8253 baud rate timer | counters &FBDC-&FBDE, control &FBDF | observed (port writes, 6.4) |
+| Vortex RAM expansion bank | &FBBD, written only by `\|XMON` (Z command, 3.5.18) | observed (port writes; not emulated) |
 
 ---
 
@@ -1962,7 +2125,8 @@ two extra VDOS functions.
 - **`|CPM` without a parameter** hands over to AMSDOS's own CP/M boot: a FAR CALL to &C1DC in
   **ROM 7** (far address at &C328). **Observed:** AMSDOS's CP/M 2.2 started. VDOS's jumpblocks
   are not used.
-- **`|CPM,1` / `|CPM,2`** set `drives_swapped` and start VDOS's own CP/M boot (&C3F6-&C4xx).
+- **`|CPM,1` / `|CPM,2`** set `drives_swapped` and start VDOS's own CP/M boot (`cpm_cold_boot`
+  &C3F6, 6.7).
   **Observed** with `|CPM,1` and disc A: the Vortex 44K CP/M started ("44K CP/M vers.
   2.2-07/86 vortex GmbH") and DIR works. The boot does the following:
   1. clears memory and calls `disc_init`;
@@ -1974,7 +2138,7 @@ two extra VDOS functions.
      BIOS address of the 44K CP/M.
 
   The &AC00 copy is made by WBOOT (`wboot_body`, every warm boot); the boot sector itself
-  jumps to &0503 = WBOOT. Details in 6.7.
+  jumps to &0503 = WBOOT. Details in 6.5 (WBOOT) and 6.7 (cold boot and boot sectors).
 
 ### 6.2 The two jumpblocks
 
@@ -2004,7 +2168,8 @@ two extra VDOS functions.
 | &BEA7-&BEBC | SIO input status A/B, output status A/B, input A/B, output A/B | `bios_sio_a_in_status` … `bios_sio_b_out` |
 
 The SIO routines drive a Z80 DART (control ports &FADD channel A, &FADF channel B) and an 8253
-baud rate timer (&FBDF). None of them were run, because no serial interface is fitted.
+baud rate timer (&FBDF). The emulator has no serial interface; all of them were run with I/O
+injection (6.4).
 
 ### 6.3 BIOS entry handler — **observed**
 
@@ -2035,7 +2200,7 @@ IY and its interrupt vector. A BIOS function that needs the firmware ends with:
 - **DIR under CP/M:** the console output came through `bios_char_io` &C630 with the target
   &C635 (the next instruction).
 - **SELDSK, READ, WRITE, WBOOT** have the targets &C7D5, &C89A, &C8AA, &C4AA, all decoded as
-  data reads. WRITE's target is static only, because DIR does not write.
+  data reads. WRITE ran later with SAVE and PIP under CP/M and with W of the disc monitor (3.5.18).
 
 Related routines:
 
@@ -2045,11 +2210,11 @@ Related routines:
 - **`bios_set_reg_save`** (&BE9E): A = 0 selects `bios_entry_handler` (saves the registers, the
   default); A = &FF selects `bios_entry_fast` (&C3B3, no saving, so CP/M must leave BC' alone).
   Any other A falls into "motors off at once", which is why the manual calls the entry "motor
-  off". **Read.**
+  off". **Observed** (6.8).
 - **`bios_enter_firmware`** (&BE9B): `CALL &BE9B / DEFW address` for CP/M programs. It moves the
-  return address past the word, so it returns to the caller. **Read.**
+  return address past the word, so it returns to the caller. **Observed** with INSTALL (6.8).
 - **`install_entry_handler`** (&C46A): puts `JP bios_entry_handler` into &B046 and saves BC'.
-  **Read.**
+  **Observed** (cold boot, 6.7; SET REG SAVE, 6.8).
 
 ### 6.4 Character I/O — `bios_char_io` &C630, `char_io_table` &C652 (**observed** 2026-10-25)
 
@@ -2074,8 +2239,8 @@ by I/O injection, see "Serial interface" below). The default IOBYTE &81 (set by
 `cpm_cold_boot`, also by the Amstrad boot sector from its configuration sector) is CON: = CRT:,
 RDR: = TTY:, PUN: = TTY:, LST: = LPT:.
 
-Against DR's manual (6.6): BAT (CON: = 2) is not batch mode (READER in, LIST out) but a dead
-console; LST: = CRT: drops the characters instead of showing them.
+Against DR's CP/M 2.2 manual (its section 6.6, the IOBYTE): BAT (CON: = 2) is not batch mode
+(READER in, LIST out) but a dead console; LST: = CRT: drops the characters instead of showing them.
 
 **Device routines:**
 - **`con_crt_status`** &C691: KM READ CHAR; a key is put back with KM CHAR RETURN for CONIN.
@@ -2157,6 +2322,146 @@ Every line of &C616-&C7D4 and every table entry has run (with injection for the 
 | `STAT CON:=BAT:` | dead console (the table entries read; no input or output) |
 
 
+### 6.5 Disc functions and WBOOT — `bios_wboot` &C34B → `wboot_body` &C4AA (**observed**)
+
+**The disc functions of the BIOS jumpblock** (6.2) are thin. SELDSK, READ and WRITE go through
+`bios_entry` to the disc BIOS that the DOS uses as well (5.2): `seldsk` &C7D5, `read_record`
+&C89A, `write_record` &C8AA. The others work on the deblocking variables directly:
+
+| Function | What it does |
+|---|---|
+| HOME | if no write is pending (`deblock_flags` bit 7 clear), the host buffer is marked invalid (bit 6 cleared), as in DR's sample BIOS; then falls into SETTRK with track 0 |
+| SETTRK / SETSEC | C → `sek_track` / `sek_record` |
+| SETDMA | BC → `dma_address` |
+| SECTRAN | no translation: HL = BC (the DPHs have XLT = 0) |
+
+They ran in every CP/M test (DIR, STAT, SAVE, PIP, the programs of 6.4 and 6.8). Their headers in
+the source still say "Not analysed in detail yet" (todo 2: Input / Output / Changed after DR's
+manual).
+
+**WBOOT** is reached through &0000 (`JP` to the jumpblock's WBOOT) after every program and after
+Ctrl-C. `bios_wboot` is `CALL bios_entry / DEFW &C4AA`, so `wboot_body` runs in the firmware's
+environment:
+
+1. `flush_host_buffer` (&C562): a write still pending in the host buffer (`deblock_flags` bit 7)
+   is written back; then the deblocking flags are cleared.
+2. SPECIFY for drive A.
+3. The first sector of the CCP: track 0, sector &48 (3" system format), or &08 when the Vortex
+   drive is A (`boot_sector_number` drops the &40 format bits). On the first load from the 3"
+   drive the step rates are converted first (6.6).
+4. The sector is read into the host buffer. It must start with `JP` (&C3), else the system is
+   missing.
+5. The CCP base is the JP target - &35C (DR's CCP enters at its base + &35C). From it:
+   BDOS entry = base + &806 → the word at &0006; WBOOT = base + &1603 → the word at &0001; the
+   BIOS base = base + &1600. The 17 JPs of the ROM's BIOS jumpblock (&C0D2) are copied to the BIOS
+   base **on every warm boot** (&AC00 for the 44K CP/M).
+6. The 512 bytes go to the CCP base, then 10 more sectors follow: &49 on track 0, then &41-&49
+   on track 1 (Vortex: &09, then &01-&09). 11 sectors = &1600 bytes = CCP (&800) + BDOS (&E00).
+7. Only on the first load (bit 1 of drive A's flag byte clear; from the code) the banner is
+   printed: message &10 "<n>K CP/M vers. 2.2-07/86    vortex GmbH", with n = (BIOS base / 256 + 6) / 4 rounded down,
+   44 for &AC00. Then bit 1 is set.
+8. C = the drive / user byte &0004, and `start_with_cpm_vector` sets &0039 = `bios_interrupt` and
+   jumps to the CCP.
+
+**Errors** (`wboot_no_cpm_disc`): a write error in step 1, a read error or a missing `JP` gives
+message &09 "keine CP/M Diskette - Wiederholen J/N ?". J tries the warm boot again; N leaves CP/M
+(`cpm_back_to_basic`: the name "BASIC" is copied into the host buffer, and KL FIND COMMAND starts
+BASIC as the foreground program, with the VDOS sign-on). **Observed** with a write-protected disc
+after a SAVE: the pending write fails, and the message is misleading, because the disc is a CP/M
+disc (`project/bugs.md` 13). The `jp rsx_cpm` after KL FIND COMMAND (&C49B) is unreachable on the
+464: BASIC is always found (ignore list).
+
+**Observed** (2026-10-25/26): warm boots after programs, STAT, SAVE and Ctrl-C under `|CPM,1` and
+`|CPM,2`; the banner at the cold boot; the jumpblock at &AC00; the error path above. That the
+banner is skipped at later warm boots is read from the code.
+
+### 6.6 Step rates: VDOS's SETUP DISC block against AMSDOS's (**observed**)
+
+The SETUP DISC block has 9 bytes in both; VDOS keeps bytes 0-6 in `disc_time_constants` (&BE44)
+and sends bytes 7 / 8 with SPECIFY. It differs from AMSDOS's block (firmware manual, BIOS SETUP
+DISC; `output/soft968_repo/md/BIOS_SETUP_DISC.md`) in two bytes:
+
+| Byte | AMSDOS (firmware manual) | VDOS |
+|---|---|---|
+| 0-1 / 2-3 | motor-on / motor-off timeout (20 ms units) | the same |
+| 4 | write current off time (10 µs units) | unused |
+| 5 | head settle time (ms) | the same |
+| 6 | step rate time (ms), "used for both drives" | two step rates: high nibble 3" drive, low nibble Vortex drive (default &C4 = 12 / 4 ms) |
+| 7 / 8 | head unload / head load + non-DMA (SPECIFY) | the same |
+
+`specify_for_drive` (&C884) takes the nibble of the selected drive (flag bit 5 = 3" drive) and
+sends SPECIFY with SRT = 16 - ms / 2.
+
+The **Amstrad boot sector** (`|CPM,1`, 3" system disc) calls SETUP DISC (&BE83) with the block of
+its configuration sector, written for AMSDOS: byte 6 = &0C, one step rate of 12 ms. Read as VDOS's
+format, that would be 0 ms for the 3" drive and 12 ms for the Vortex drive. `wboot_body` repairs
+it on the first load from the 3" drive (drive A's flag bit 1 clear, drives not swapped): it swaps
+the nibbles and adds the Vortex default 4 ms, &0C → &C4, and sends SPECIFY again. **Observed**
+with `|CPM,1`: &0C → &C4.
+
+The **Vortex boot sector** (`|CPM,2`) passes &C4 directly, and with the Vortex drive as A the
+conversion is skipped. A program written for AMSDOS that calls SETUP DISC later (after the first
+warm boot) gets its byte 6 taken as VDOS's combined value, without conversion (read, not tried).
+
+### 6.7 Cold boot and the boot sectors — `cpm_cold_boot` &C3F6 (**observed**)
+
+`cpm_cold_boot` is started by MC START PROGRAM from `rom_init_foreground`: by `|CPM,1` / `|CPM,2`,
+by BOOT (`bios_boot` &C31D, the jumpblock's cold boot, which keeps `drives_swapped`) and, with VDOS
+as ROM 0, by `rom_init` itself (3.1). MC START PROGRAM resets the firmware and runs VDOS as the
+foreground program. **The VDOS ROM stays paged in at &C000 under CP/M** (observed), so the JPs of
+the BIOS jumpblock go straight into the ROM, and a CP/M program that reads &C000-&FFFF reads VDOS
+(which is why the analysis was switched off while other CP/M programs ran).
+
+The cold boot (observed with `|CPM,1`, `|CPM,2` and as ROM 0):
+
+1. SP = &C000, **IY = &AB68** (the workspace under CP/M, below), the CP/M side's RAM
+   &B046-&B0EA cleared, `disc_init`.
+2. The extended BIOS jumpblock &C093 is copied to &BE80 (21 JPs).
+3. Page zero: IOBYTE (&0003) = &81 (CON: = CRT:, LST: = LPT:), &0004 = 0 (drive A, user 0),
+   `JP` opcodes at &0000 and &0005 (their addresses come from WBOOT). `reg_save_mode` = 0,
+   `autodetect_format` = &FF.
+4. `firmware_int_vector` = the word at &0039 (&B939); `install_entry_handler` makes &B046
+   `JP bios_entry_handler` and keeps the firmware's BC'; `cpm_rom_iy` = IY.
+5. SPECIFY for the boot drive, then the boot sector (track 0, sector &41, or &01 with the Vortex
+   drive as A) is read to &0100. A read error or a first byte &E5 (an empty, formatted disc)
+   gives "keine CP/M Diskette - Wiederholen J/N ?" (`boot_no_cpm_disc`): J reads again, N goes
+   back to BASIC. Observed 2026-10-26 with a blank system format disc (also as ROM 0, where N ends
+   in an endless ROM scan, because there is no BASIC).
+6. BC = &C0D2 (the ROM's BIOS jumpblock), SP = &BF80, &0039 = `bios_interrupt`, JP &0100.
+
+**The interface is AMSDOS's:** BC = the address of the BIOS jumpblock, the extended jumpblock at
+&BE80. So the unchanged Amstrad boot sector works:
+
+- **Amstrad boot sector** (`|CPM,1`, traced 2026-10-25): copies the 17 JPs from BC to &0500,
+  reads the configuration sector &42 to &0300 through &BE89 READ SECTOR, calls SETUP DISC (&BE83, step rate &0C, 6.6), SET MESSAGE
+  (&BE80), SET REG SAVE (&BE9E, A = 0) and SET SIO (&BEA1, counters 13/13/13), sets the IOBYTE
+  and the keyboard tables, and jumps to &0503 = WBOOT of the &0500 copy. `wboot_body` (6.5) then
+  loads CCP and BDOS and copies the jumpblock to &AC00. Its line "CP/M 2.2 - Amstrad Consumer
+  Electronics plc" appears before VDOS's banner (3.5.16).
+- **Vortex boot sector** (`|CPM,2`): it works with the values of the INSTALL parameter sector
+  (read to &0300). Observed: SETUP DISC with step rates &C4 (6.6), SET SIO with the counters
+  7/7/13 and SET CMND BUFFER (&BEA4, A = &FF, HL = &0330) for the autostart string (6.4). Its
+  other calls were not listed one by one. Only the vortex banner appears.
+
+**IY = &AB68 under CP/M** (`cpm_rom_iy`, the open question of earlier editions). It is the
+workspace base for the disc BIOS, the counterpart of &A700 under BASIC. With the offsets of the
+DPH templates (`dph_templates`) the buffers lie at (computed from the code):
+
+| Workspace + | Address under CP/M | Content |
+|---|---|---|
+| &190 / &1A7 | &ACF8 / &AD0F | ALV of drive A / B |
+| &1BE | &AD26 | DIRBUF (directory buffer) |
+| &23E-&43D | &ADA6-&AFA5 | host buffer (512 bytes) |
+| &43E / &44E | &AFA6 / &AFB6 | DPH of drive A / B |
+| &45E / &485 | &AFC6 / &AFED | CSV of drive A / B |
+| &4AC / &4C5 | &B014 / &B02D | DPB (XPB) slots of drive A / B, up to &B045 |
+
+The area ends at &B045, right below `bios_entry` &B046, and starts above the jumpblock
+&AC00-&AC32. The disc BIOS uses no workspace field below +&190 (there is no `(iy+d)` access
+between &C3F6 and &CE5A), so the part of the "workspace" below &AC00 (CP/M's BDOS) is never
+touched. **Observed:** IY = &AB68 in the register test (6.8) and the DPH &AFA6 returned by SELDSK
+in the disc monitor under CP/M (3.5.18).
+
 ### 6.8 Extended jumpblock — all 21 entries observed (2026-10-25)
 
 Test programs written to &0100 with `memory_write`, saved with the CCP's `SAVE 1 NAME.COM` and run
@@ -2199,31 +2504,38 @@ the alternate registers at all, and IX not across BIOS calls. Mode 0 keeps every
 
 | Address | Name | Content |
 |---|---|---|
+| &0026 | `rel_files_flag` | &FF while `\|FILES` channels are defined, 0 none - in low RAM (3.5.15) |
+| &B1BA | `fast_write_stub` | `\|FAST`: `RST 3 / DEFW fast_write_far / RET`, the target of IND TXT WRITE CHAR &BDD3 (3.5.12) |
+| &B1BE | `fast_write_far` | `\|FAST`: far address of `fast_write_char` (&FD7D, VDOS's ROM number) |
 | &BE24 | `km_disarm_break_saved` | boot: original KM DISARM BREAK address; later the internal BDOS's current FCB |
 | &BE26 | `km_disarm_break_far` | far address of the hook (&C26E, ROM 5) |
 | &BE2D | `disarm_break_count` | KM DISARM BREAK calls left until `post_boot_setup` (2) |
 | &BE40 | `dph_drive_a` | address of drive A's DPH (drive B's follows) |
+| &BE42 | – | scratch of `setup_drive_tables`: first its SP while it walks the DPHs, then `copy_xpb` leaves the address of drive A's DPB copy there (workspace+&4AC, in both drive orders; read). The ROM has no other direct reference to it. Manual 2.0 lists it as "DPB Adresse Laufwerk B" |
 | &BE44 | `disc_time_constants` | 7 bytes, set by `bios_setup_disc` |
 | &BE64 | `retry_count` | retries after a disc error (16) |
 | &BE6D | `motor_event_block` | event block of the motor ticker |
 | &BE75 | `vdos_workspace` | VDOS workspace base (&A700) |
 | &BE77 | `cas_oneshot_ptr` | one-shot CAS hook: not 0 → the next CAS call goes there once, then it is cleared (3.4); default 0, set by nothing in the ROMs or on the discs |
+| &BE79 | `code_key` | `\|CODE` key, 0 = none (3.5.9) |
 | &BE7B | `messages_off` | 0 = disc messages shown, &FF = suppressed (`\|DERROR,1` / `,0`) |
 | &BE7C | `eof_test_1a` | 0 = only the physical end (default, `\|DERROR,3`), &FF = &1A ends a file (`\|DERROR,2`) |
 | &BE7F | `drives_swapped` | 0 = 3" drive is A, 1 = Vortex drive is A |
+| &BE80 | `rel_saved_sp` | `\|FILES`: SP kept while the parameters are taken (under CP/M &BE80 is the extended jumpblock, 7.4) |
 | &BE8F-&BEA0 | `dos_seldsk` … `dos_write` | DOS indirections (RAM copy) |
 | &BEA1-&BEB6 | `basic_error_patch` | RAM copy |
+| &BEB7 | `rel_area` | address of the `\|FILES` area (3.5.15) |
 | &BF00-&BF3E | `hello_loader` | RAM copy |
 
-XMON variables (group `vdos`; the manual's tables "Variablen des Diskettenmonitors" /
-"Variablen des Monitors" &BEC1-&BF80; only those whose start value was observed, 3.5.18):
+XMON variables (group `xmon`; the manual's tables "Variablen des Diskettenmonitors" /
+"Variablen des Monitors" &BEC1-&BF80; all observed in the command tests, 3.5.18):
 
 | Address | Name | Content |
 |---|---|---|
 | &BEC8 | `xmon_rom` | the upper ROM shown at &C000 (Y command); start: this ROM (5) |
 | &BEC9 | `xmon_firmware_rom` | X switch: 0 = firmware ROM off (RAM at &0000-&3FFF), &FF = on; start: 0 |
 | &BED0 | `xmon_break_far` | far address of the RST 6 at &0030: `xmon_breakpoint` &F8D9, ROM 5 |
-| &BEDD | `xmon_cpm_flag` | 0 = VDOS active, &FF = CP/M active; observed 0 from BASIC |
+| &BEDD | `xmon_cpm_flag` | 0 = VDOS active, &FF = CP/M active; observed 0 from BASIC, &FF under CP/M (set by XMON.COM, 3.5.18) |
 | &BEDE | `xmon_saved_sp` | the caller's SP (observed &BFF4) |
 | &BEF8 | `xmon_user_sp` | SP for G / T; start: &BF80 |
 | &BF00-&BF17 | `xmon_break_area` | B1-B8: 8 x (address low, high, saved byte); cleared at the start - the same RAM as the HELLO loader copy |
@@ -2248,10 +2560,11 @@ XMON variables (group `vdos`; the manual's tables "Variablen des Diskettenmonito
 | &BEFD | `xmon_index_disp` | L: the displacement d of (IX+d) / (IY+d) (manual: "Distanz bei relativen Z80 Befehlen") |
 | &ACA5-&ACA9 | `xmon_decoded` | L: the decoded instruction (length - 1, mnemonic, operand 1 / 2, index prefix), in BASIC's input buffer |
 
-Still without a name (the commands have not run): &BE00 (disc monitor flag, read in
-`xmon_command_done`), &BEC1-&BEC7 (disc monitor drive / track / sector / buffer), &BECD (far
-address for FAST), &BED7 (now named), the rest of &BEE0-&BEFF
-(internal values, user registers AF-IY, PC).
+Without a name: **&BE00**, the disc monitor flag: &FF while @ runs (set by
+`xmon_disc_monitor`, cleared by `xdm_exit` and by `rsx_xmon`), so that `xmon_command_done` returns
+into the disc monitor instead of to `*` (observed). It is not in the manual's tables.
+**&BEC1-&BEC7** (the manual's disc monitor drive / track / sector / buffer) and **&BECD** (the
+manual's far address for FAST) have no direct reference in the ROM source.
 
 Disc BIOS variables (group `vdos`, used under both BASIC and CP/M):
 
@@ -2279,9 +2592,8 @@ BDOS variables (group `bdos`, context `rom5:DDF6-E785`):
 | &BE15-&BE23 | the DPB copy: `dpb_spt`, `dpb_bsh`, `dpb_blm`, `dpb_exm`, `dpb_dsm`, `dpb_drm`, `dpb_al`, `dpb_cks`, `dpb_off` |
 | &BE24-&BE2D | `bdos_fcb`, `dir_count`, `actual_record`, `bdos_dma`, `virtual_record`, `record_count` |
 
-&BE77 is `cas_oneshot_ptr`, the one-shot CAS hook (3.4).
-
-Still unnamed: &BE42 (address of the 3" XPB). &BE79 is `code_key` (3.5.9).
+&BE77 is `cas_oneshot_ptr`, the one-shot CAS hook (3.4). Every RAM address that VDOS uses now
+has a name or, for &BE00 and &BE42, a described meaning.
 
 ### 7.2 BASIC 1.0 (group `basic`)
 
@@ -2300,10 +2612,16 @@ Still unnamed: &BE42 (address of the 3" XPB). &BE79 is `code_key` (3.5.9).
 | &B047 | `bios_entry_target` | its jump address |
 | &B049 | `firmware_int_vector` | the firmware's interrupt jump address (&B939) |
 | &B04B | `firmware_bc_alt` | the firmware's BC' (&7F86) |
+| &B04D | `con_cursor_count` | console cursor-off counter (6.4) |
+| &B04E | `autostart_flag` | SET CMND BUFFER's A: 0 = a key cancels the autostart string |
+| &B04F | `autostart_ptr` | next character of the autostart string |
+| &B051 | `autostart_count` | characters left |
+| &B052-&B0D1 | `autostart_string` | the autostart string (128 bytes) |
 | &B0D2 | `bios_caller_sp` | the CP/M caller's SP during a firmware call |
 | &B0D4 | `reg_save_mode` | 0 = save registers, &FF = fast |
-| &BE7C | `fast_flag` | FAST flag under CP/M (toggled by `bios_select_format`, A = &FE; read) |
-| &BE7D | `cpm_rom_iy` | IY for ROM code under CP/M (&AB68; what it points to: open) |
+| &BE01 | `sio_wr5` | DART WR5 copies, +0 channel A, +1 channel B - both channels use +1 (6.4, bug) |
+| &BE7C | `fast_flag` | FAST flag under CP/M, toggled by `bios_select_format` with A = &FE (observed through RSX &83, 3.5.17) |
+| &BE7D | `cpm_rom_iy` | IY for the ROM code under CP/M: &AB68, the workspace base of the disc BIOS under CP/M; its buffers lie at &ACF8-&B045 (6.7) |
 | &BE80-&BEBE | `cpm_ext_set_message` … `cpm_ext_sio_b_out` | extended BIOS jumpblock (RAM copy) |
 | &0500 | – | first copy of the BIOS jumpblock (made by the boot sector) |
 
@@ -2327,19 +2645,25 @@ So each RAM copy shows its own names.
 |---|---|---|
 | Start-up mechanism | manual: a ticker watches BASIC's READY indirection | KM DISARM BREAK hook, two calls (observed) |
 | &BE7C &1A test | manual RAM table: 0 = test &1A | 0 = no test (default, `\|DERROR,3`), &FF = test (`\|DERROR,2`) - as the manual appendix "Das EOF Problem" says (observed) |
-| Extended BIOS &BEA1 | manual: "position head indirection" | SET SIO (read) |
-| Extended BIOS &BE9E | manual: "motor off at once"; research: SET REG SAVE | both: A = 0/&FF reg save, else motors off (read) |
+| Extended BIOS &BEA1 | manual: "position head indirection" | SET SIO (observed, 6.4) |
+| Extended BIOS &BE9E | manual: "motor off at once"; research: SET REG SAVE | both: A = 0/&FF reg save, else motors off (observed, 6.8) |
 | SIO entry order | research: D0 IN STATUS, D0 IN, … | in status A/B, out status A/B, in A/B, out A/B (code, manual) |
 | `sub_c1dc` | generated label at &C1DC | the far address names &C1DC in ROM 7; no label in ROM 5 (CPC X-Ray fixed) |
 | &C093 / &C0D2 | research: `RAM_JMP_BLK`, 2nd half unnamed | extended jumpblock and CP/M BIOS jumpblock (observed) |
 | ROM version | CPC X-Ray shows "1.333" | BCD: version 2.1, modification 3 |
-| Hidden RSX &83 | research / notes: drive assignment | SELECT FORMAT (A = first sector number, the same values as AMSDOS's) + &FF flags address, &FE FAST (read) |
+| Hidden RSX &83 | research / notes: drive assignment | SELECT FORMAT (A = first sector number, the same values as AMSDOS's) + &FF flags address, &FE FAST (observed, 3.5.17) |
 | Internal BDOS | research: VDOS's own file functions | Vortex's implementation of the CP/M 2.2 BDOS file functions, routine by routine after DR's BDOS, with VDOS changes (disc full, disc change) (observed) |
 | Disc full | — | blocks of the failed extent stay used until the next login, by reset or disc change (observed) |
 | CAT free space | — | display bug: up to 2K too much "frei" when the last ALV byte is used (observed on a full disc) |
 | &BE77 | manual: "Adresse einer DOS-Routine im ROM", default 0 | one-shot CAS hook in `cas_dispatcher`: used once, then cleared; the target gets the caller's registers and the unchanged FAR CALL frame; nothing sets it (observed with a test hook) |
 | &ED21 (`rsx_xmon`) | research: "load variable??? to A" | stores 0 to &BE00 (observed) |
 | &F8D9 | research: `LD BC,$f8d9` "menu pointer" | the RST 6 target `xmon_breakpoint`, reached through the far address &BED0 (observed: &0030 = PUSH IY / RST 3 / DEFW &BED0) |
+| &BE42 | manual RAM table: "DPB Adresse Laufwerk B" | scratch of `setup_drive_tables`; afterwards the address of drive A's DPB copy; no other direct reference in the ROM source (read, 7.1) |
+| &BEC1-&BEC7, &BECD | manual: disc monitor drive / track / sector / buffer, far address for FAST | no direct reference in the ROM source |
+| &BED3 | manual: current address of M | current address of S; M starts at a fixed 0000 (observed) |
+| &BEDD | manual: CP/M flag of the monitor | set to &FF by XMON.COM (observed); the ROM writes it only through the clear of &BE01-&BF00 in `disc_init` (0) |
+| `cpm_rom_iy` (&BE7D) = &AB68 | earlier editions: meaning open | the workspace base of the disc BIOS under CP/M (6.7) |
+| Disc monitor status line | manual 2.0: `L:00 T:00 S:41 B:A93E`, errors `ERR:xx` | `L T S B G`: S = 128-byte record from 0, B = DMA address, G = CP/M block (new); errors `E:xx`; commands F and G added (observed, 3.5.18) |
 
 Research names that were confirmed: the CAS jump table targets, the hidden RSX targets and the
 extended jumpblock targets.
@@ -2373,8 +2697,10 @@ How: offline register analysis of the listing (`output/tools/regflow.py`: livene
 "holds the entry value" for Changed, routine summaries to a fixpoint, firmware exits from the
 Soft 968 manual), applied with `hdr_apply.py` (223 headers changed). Uncertain cases were
 checked in the emulator with marker registers (IX = &1234, BC = &1111, DE = &2222, HL = &3333
-before the call). Not covered: the CP/M BIOS side (Part B) and the specials `cas_dispatcher`,
-`rom_init`, `setup_drive_tables`, `rsx_files`, whose headers were written by hand.
+before the call). Not covered: the specials `cas_dispatcher`, `rom_init`, `setup_drive_tables`,
+`rsx_files`, whose headers were written by hand, and the CP/M BIOS disc functions BOOT … SECTRAN
+(&C31D-&C377): their headers still lack Input / Output / Changed and say "Not analysed in detail
+yet", although the functions themselves are described in 6.5 (todo 2).
 
 **VDOS register behaviour of the CAS entries** (observed; programs written for the firmware
 manual expect fewer changed registers): CAS RETURN, CAS IN CHAR, CAS IN CLOSE and CAS OUT ABANDON
@@ -2387,8 +2713,8 @@ as long as its boundaries are right, so the check is whether the operands make s
 (`output/tools/static_operands.py`, `output/tools/never_code.py`):
 
 - 177 never-run instructions with operands: all branch targets lie on instruction starts; the
-  only RAM addresses with no name (&BEC8-&BEF8, &BE00) belong to |XMON (now partly named,
-  7.1 and 3.5.18).
+  only RAM addresses with no name (&BEC8-&BEF8, &BE00) belong to |XMON (all named since,
+  except the disc monitor flag &BE00, 7.1).
 - **Code shown as data, corrected** (classified as code by the owner rule in the analysis):
   `bios_entry_fast` &C3B3-&C3D0 (it was commented as code, but the source showed data-decoded
   defb such as `#FB,#20,#F1` instead of `di / ex af,af' / exx`), and &C6F7-&C717 (`char_list_status`,
@@ -2399,8 +2725,10 @@ as long as its boundaries are right, so the check is whether the operands make s
   &FFEC) and &EA00 = -&1600 (CCP + BDOS size) in the CP/M boot.
 - Data blocks that remain defb are consistent: the `bios_listst` table holds addresses of
   real entry points; &C49E is the string "BASIC".
-- Not judged: the |XMON block &EA9E-&FD59 (skipped at first; its start is observed since
-  2026-10-25, 3.5.18) and &FFC0-&FFFF - judged 2026-10-26: `rom_tail_copy`, a
+- The |XMON block &EA9E-&FD59, skipped at first, has run completely since (3.5.18). Its
+  never-read bytes are two dead instructions and unused table entries; for the table entries the
+  data decoding was checked - the source holds the data-decoded values, which match their
+  neighbours (the raw values do not). &FFC0-&FFFF was judged 2026-10-26: `rom_tail_copy`, a
   fully scrambled duplicate of &FF40-&FF7F (end of `rsx_romcat`, `romcat_rom_info`, start of
   `romcat_rsx_entry`), unreachable; read once as data on purpose (LDIR to &4100), shown as defb
   with the decoded values and the code as comments.
@@ -2409,26 +2737,62 @@ as long as its boundaries are right, so the check is whether the operands make s
 
 ## 9. Open questions and next steps
 
-1. **Disc BIOS and internal BDOS:** commented (2026-10-25). Never run:
-   - (read/write/seek errors: observed by injecting FDC results, 4.5b; the recalibrate inside
-     the retries is from the code: bit 2 of the tries left);
-   - two-byte block maps (DSM ≥ 256): the DR BDOS algorithm for larger formats. VDOS's own DPBs all
-     have DSM < 256, but a user's driver for another disc format that installs its own DPH / DPB
-     with DSM ≥ 256 uses them at once - observed 2026-10-26 with a 2K-block DPB (DSM &15F) on drive
-     B (`test_single_map`): CAT, SAVE 18K, LOAD identical, |ERA; the module 16 error (8M) not run;
-   - random access.
-2. **CAT display, two weaknesses (both confirmed, 4.5b):** `dir_print_free` can show up to 2K
-   (3") too much free space when the last ALV byte holds used blocks; file sizes over 512K are
-   shown modulo 512K (the module byte S2 is not counted).
-3. **CP/M:** the `|CPM,1` boot &C3F6-&C574 (and who copies the BIOS jumpblock to &AC00), WBOOT
-   &C4AA, the character I/O table behind `bios_char_io`, `cpm_rom_iy`, `bios_entry_fast`. A
-   small CP/M test program could run the fast handler and ENTER FIRMWARE.
-4. **RSX commands:** all done except the `|XMON` commands. Observed (3.5.18): the start,
-   command recognition, Z, X, D, Y, L, R, P, A, B, C, F, G, T, M, S and I (complete). Open: R, B, F,
-   G, O, P, T, M, A, C, the disc monitor (@) and the breakpoint / trace paths.
-5. **Single questions:**
-   - `crypt_record` with a `|CODE` string.
-   - (solved: &BE77 is a one-shot CAS hook that nothing in the ROMs or on the discs sets, 3.4)
-6. **Coverage:** 34 of 16384 bytes have never been read (access map 2026-10-26 after XMON under
-   CP/M and the two-byte block simulation: M1 7981, data 8369, 0 conflicts) - all on the ignore list
-   `project/never_read_ignore.md` (dead code, unreachable entries, XMON table entries).
+State 2026-12-12. The analysis of the code is complete: every routine, variable and table has a
+name and a comment, the source reassembles byte-identically, and every byte outside the ignore
+list has run or been read in the emulator. What is left (from `project/todo.md`):
+
+1. **Coverage.** 34 of 16384 bytes have never been read (final access map 2026-10-26: M1 7981,
+   data 8369, 0 conflicts). All of them are on the ignore list `project/never_read_ignore.md`:
+   - unreachable code: `jp cpm_back_to_basic` &C325 (AMSDOS's CP/M boot does not return,
+     3.5.16), `jp rsx_cpm` &C49B (KL FIND COMMAND always finds BASIC on the 464, 6.5),
+     `drive_a_flag` &CC28 (never called, 5.2), the dead `call` &EAB8 and `jp` &ECFA in the disc
+     monitor (3.5.18);
+   - table data that is never indexed: the POP / PUSH duplicates &F386-&F38D and the four prefix
+     entries of `xmon_opcodes_c0` (3.5.18).
+2. **Paths that were never tried** (the bytes are read, but the path did not run):
+   - the CALL-token branch of `basic_error_patch` (3.3; test `CALL &xxxx,"text"`);
+   - the read-error branch of the cold boot (`jr nc,boot_no_cpm_disc`; same code as the &E5 case);
+   - XMON I / O with the tape (no tape image) and their refusal under CP/M; load / write errors
+     in I / O; P with a busy printer (the emulator always reports the printer ready); D with a
+     start at &FFxx (it would read ROM 5 as data);
+   - the module-16 error of the internal BDOS (a file of 8M).
+3. **Open meanings** (need the real hardware or its documentation):
+   - the second gate-array value of `xmon_ram_reader` (H' with bits 6 and 5 set) and the bits
+     5 / 6 that `xmon_write_byte` sets (observed &86 -> &A6 below &8000, &E6 from &8000 on): their
+     purpose with a Vortex RAM expansion is not known;
+   - why `drive_a_flag` (&CC28) exists;
+   - `jp rsx_cpm` &C49B was only checked on the 464 (the 664 / 6128 ROM scan was not checked).
+4. **Source and annotations** (todo 2):
+   - the headers of the CP/M BIOS disc functions BOOT … SECTRAN still lack Input / Output /
+     Changed (after DR's manual, section 6.6);
+   - stale comments in the annotations (this document has the current state; the source is
+     generated, so they are fixed in `project/annotations.txt`):
+     - "Not analysed in detail yet": `bios_wboot`, `bios_seldsk`, `bios_home`, `bios_settrk`,
+       `bios_setsec`, `bios_setdma`, `bios_sectran`, `bios_write`, `bios_read` (6.5);
+     - "open" / "meaning open": `fast_flag` and `cpm_rom_iy` (6.7, 7.3), the jumpblock note "who
+       copies them there" (6.5), &BE00 in `rsx_xmon` (3.5.18), &BE04 in `cas_entry_setup` (5.2);
+     - "not observed" although observed: `call nz,rsx_disc` in `rom_init` (start without AMSDOS),
+       the swapped branch of `setup_drive_tables` (3.5.7), `char_list_status` / `char_list_out`
+       (6.4), the HELLO loader's GET STATUS branch &BF12 (3.5.17), `record_buffer_hl` and
+       `random_call`, `read_random_body`, `write_random_body`, `random_seek` (3.5.15), the
+       `crypt_record` calls in the CAS input / output (3.5.9), message &18 (3.5.3), `frc_format`
+       (3.5.10), `xmon_cpm_mode` "what sets &FF" (3.5.18), the non-hex key &FAAC and the &8000
+       reader in `xmon_read_byte` (3.5.18), `xmon_save_low_ram` "why XMON keeps this copy",
+       `xmon_command_loop` / `xmon_find_command` research notes, the trace flags in
+       `xmon_printer_switch`, and about ten XMON headers "more XMON code (not analysed)";
+     - to be checked against the access map: `de_error` (ST0 not ready), `set_ext_bin` in
+       `vdos_cas_out_close`, the word wrap in the message printer, the "other error" exit in
+       `fdc_rw_result`;
+     - `setup_drive_tables` calls &BE42 "the 3" drive's XPB", but it ends as drive A's DPB copy in
+       both drive orders (7.1);
+   - notes for the cpcxray developer (access map polluted by ROM reads of code outside the
+     target, long `defb` lines, hex values inside the RAM copy at &BEA1).
+5. **Bugs.** 25 bugs with place, cause, fix and test are in `project/bugs.md` (relative files,
+   CAT, the ASCII file end, `|ATTRIBUT`, `|FORMAT`, SIO, WBOOT message, XMON L / R / A / T / M /
+   O / @). The patch proposals are to be tried on a copy of the ROM (todo 3); none has been
+   applied.
+6. **The manual for 2.11-X** (todo 2a): `project/Vortex_X-Laufwerke_Manual_2.11-X.md` and the
+   English translation exist. Not yet checked line by line in "VDOS und CP/M intern": the offsets
+   of the relocatable RAM area and the header table, &BE42, the relative-file channel structure,
+   the time constants table and the part "CP/M unter der Lupe" (DPB, DPH, BIOS vector, BDOS
+   functions). Chapters 4-7 of this document are the source for it.
