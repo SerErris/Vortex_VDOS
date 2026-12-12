@@ -1,17 +1,19 @@
 # VDOS 2.11-X - bugs found, and how to fix them
 
-All bugs found while analysing VDOS 2.11-X (`roms/vdos211x.rom`, ROM 5) in the cpcxray
+All bugs found while analysing VDOS 2.11-X (upper ROM 5) in the CPC X-Ray
 emulator, 2026-10-24 to 2026-10-26. Each entry: where (address and label in
-`project/vdos211x.asm`), what happens (observed or read), why, the fix, and a test. The places
+`src/VDOS-2.11-X.asm`), what happens (observed or read), why, the fix, and a test. The places
 are also marked in the source with `*** BUG` / `*** BUGFIX PROPOSAL` comments.
 
 **Patch values - two ROM files:**
-- `output/vdos211x_decoded.rom` (the clear image: every byte as the CPU sees it): write the
-  **decoded value** at the address (file offset = address - &C000).
-- `roms/vdos211x.rom` (the original, scrambled for the Vortex decoder): opcode bytes are stored
-  unchanged, operand and data bytes scrambled - write the **raw value** given here. Where only an
+- `VDOS-2.11-X.rom` (the decoded image built from `src/VDOS-2.11-X.asm`, also the release asset:
+  every byte as the CPU sees it): write the **decoded value** at the address (file offset =
+  address - &C000).
+- the original dump for the Vortex module (scrambled for the Vortex decoder; not in this
+  repository): opcode bytes are stored unchanged, operand and data bytes scrambled - write the
+  **raw value** given here. Where only an
   idea exists, the raw bytes still have to be computed with the vortex encoder.
-- Never change `roms/`; try every patch on a copy, in a test machine under `output/`.
+- Never change the original dump; try every patch on a copy, in a test machine.
 
 **Space for longer patches:** &ED12-&ED1F (14 NOPs, nothing refers to them) and &FFC0-&FFFF
 (64 bytes, `rom_tail_copy`, an unreachable duplicate of &FF40-&FF7F).
@@ -316,5 +318,5 @@ No patches yet; 1, 3 need extra code (free space).
 - **XMON I** cannot load files without an AMSDOS header (VDOS reports length 0).
 - **Message texts differ from the manual (2.0):** "Kanal bereits offen" / "Kanal nicht offen" /
   "Recordnummer zu gross" / "Record leer"; the disc monitor prints "E:xx" instead of "ERR:xx".
-- **Dead code** (no effect): `call xdm_read_record` at &EAB8, `jp xds_done` at &ECFA, see
-  `project/never_read_ignore.md`.
+- **Dead code** (no effect): `call xdm_read_record` at &EAB8, `jp xds_done` at &ECFA (never
+  read, unreachable).

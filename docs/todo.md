@@ -1,20 +1,9 @@
 # VDOS 2.11-X analysis - to do
 
-Open points only (cleaned up 2026-12-12); done points are in `project/vdos_rom_analysis.md` and
-`project/project-annotation-progress.md` (old lists: `output/doc_history/todo_*.md`).
-Tick a point off when it was observed in the emulator and annotated; if a point turns out to be
-unreachable, say so in its comments and here.
+Open points only (2026-12-12); the done work is described in `docs/vdos_rom_analysis.md`.
 
-Rules for all tests:
-- Disc: work on in-memory changes or on copies under `output/`; never save over `disk/`.
-- Analysis: `analysis_status` before every `analysis_save` (0 conflicts, M1 must not drop);
-  `output/tools/snapshot.sh` after every successful step; analysis off while programs other
-  than VDOS run under CP/M. The &BE77 write breakpoint stays set (re-set after a GUI restart).
-
-Never-read bytes ignored on purpose (clear what they are, but unreachable): `project/never_read_ignore.md`
-(all 34 never-read bytes, 2026-10-26).
-
-Never-read bytes in total (access map 2026-10-26 13:00): 34 - 26 in |XMON, 8 outside it; all on the ignore list.
+Never-read bytes (access map 2026-10-26): 34 - 26 in |XMON, 8 outside it; all unreachable code or
+table entries that are never indexed (`docs/vdos_rom_analysis.md` 2.1).
 
 ---
 
@@ -50,7 +39,7 @@ Never-read bytes in total (access map 2026-10-26 13:00): 34 - 26 in |XMON, 8 out
 ## 3. Bugfix proposals
 
 Patches for bugs found during the analysis - to try later on a copy of the ROM (never change
-`roms/`). Each one: where, why, the patch (decoded value and the byte in the scrambled ROM file),
+the original dump). Each one: where, why, the patch (decoded value and the byte in the scrambled ROM file),
 and the test that shows it works. The place is also marked in the source with a comment block
 starting `*** BUGFIX PROPOSAL`.
 
@@ -59,7 +48,7 @@ starting `*** BUGFIX PROPOSAL`.
     RST 5 (&28 FIRM JUMP) are followed by a 2-byte inline word. XMON's table
     `xmon_opcodes_c0` gives RST 1-3 length 3 (byte 0 = &A6), but RST 5 length 1 (byte 0 =
     &26). So `EF 34 12` lists as `RST 28`, `INC (HL)`, `LD (DE),A` instead of one 3-byte
-    instruction (observed 2026-10-26, `output/xmon_l/base_opcodes.bin`).
+    instruction (observed 2026-10-26).
   - Where: only the table byte. No code tests the RST number - `xll_table` (&F114: bits 7-6
     of byte 0 = length - 1) and `xll_byte_loop` / &F15C (next address = after the length)
     treat every RST alike.
@@ -70,8 +59,7 @@ starting `*** BUGFIX PROPOSAL`.
     entries &FF (none) -> &FE (nn): RST 1 &F593 (raw &F7 -> &F6), RST 2 &F5AB (raw &FF -> &FE),
     RST 3 &F5C3 (raw &FF -> &FE), RST 5 &F5F3 (raw &F7 -> &F6). Expected `RST 28,&1234`
     (path &F2D7-&F2EB as for `JP nn`); side effect: &FE also sets `xmon_branch_target`.
-  - Test: a patched copy under `output/` in a test machine (config/machine.toml stays
-    unchanged), `L` over `base_opcodes.bin` at &4000.
+  - Test: a patched copy in a test machine, `L` over the base opcode test file at &4000.
 
 - [ ] **XMON L: `OUT (n),A` / `IN A,(n)` always show `(&F4)`.**
   - Bug: operand code &F9 = "(n)" (used only by the entries &D3 and &DB) jumps at &F2D2
