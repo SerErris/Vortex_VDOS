@@ -1,7 +1,7 @@
 # VDOS 2.11-X analysis - to do
 
-Open points only; done points are in `project/vdos_rom_analysis.md` and
-`project/project-annotation-progress.md` (old full list: `output/doc_history/todo_2026-10-26_073210.md`).
+Open points only (cleaned up 2026-12-12); done points are in `project/vdos_rom_analysis.md` and
+`project/project-annotation-progress.md` (old lists: `output/doc_history/todo_*.md`).
 Tick a point off when it was observed in the emulator and annotated; if a point turns out to be
 unreachable, say so in its comments and here.
 
@@ -29,87 +29,21 @@ Never-read bytes in total (access map 2026-10-26 13:00): 34 - 26 in |XMON, 8 out
   owner asks). After A: check / restore &0080-&0094 and &AD76-&AD8A (A's buffer overwrites XMON's
   low-RAM copy - bug, doc 3.5.18).
 
-  Done: start / `*` prompt / command recognition / ESC exit (BASIC), Z (complete), X, D
-  (complete except a start at &FFxx - blocked), L (complete; test files in `output/xmon_l/`), R (complete), P (complete except a busy printer), A (complete; the system bank <> 0 branch
-  simulated with (&001F) = &01), B (complete), C (complete), F (complete), G, T, M and S (complete), I and O (complete from BASIC on disc; tape via |CAS.IN / |CAS.OUT and the CP/M branch
-  open; O round trip at &4000 on `output/xmon_o_test.dsk`, never saved), the non-hex key in
-  `xmon_input_word` (&FAAC, observed in R).
-
-  Stay never read for good (decided 2026-10-26; not traced further): proven unreachable
-  (static list of all producers + an exhaustive run of every possible input, doc 3.5.18), and
-  the data decoding checked - the bytes are table data, the source holds the data-decoded values,
-  which match their neighbours (the raw values do not):
-  - &F386-&F38D `xmon_mnemonics` entries &14 / &15: "POP",#09 / "PUSH" (duplicates of &28 / &2A);
-  - &F585-&F587 `xmon_opcodes_c0` entry &CB: FF FF FF (prefix placeholder);
-  - &F5BB-&F5BD `xmon_opcodes_c0` entry &DD: FF FF FF;
-  - &F5EB-&F5ED `xmon_opcodes_c0` entry &ED: FF FF FF;
-  - &F61B-&F61D `xmon_opcodes_c0` entry &FD: FF FF FF.
-
-  **Not complete:**
-  - [ ] **Y** - from BASIC done (&FF, &07, ESC); the CP/M branch (&EDFF) observed 2026-10-26. Open: the purpose of the
-    second gate-array value with bits 6/5 in `xmon_ram_reader`.
-
-  **Not started** (manual: "Der VDOS Befehl |XMON"):
-  - [ ] **@** (`xmon_disc_monitor` &EA9E) - complete from BASIC 2026-10-26 (all 12 commands, `>>`,
-    `E:xx`; doc 3.5.18). Open only: the CP/M branches &EB31 / &EB44 / &EBA8 (with XMON under CP/M,
-    below) and &BE09 (`bdos_dph`) left at the disc monitor's SP after ESC - check under CP/M.
-    Stay never read for good: the dead call &EAB8, the dead `jp` &ECFA. (&ED12-&ED1F: run on purpose
-    2026-10-26, 14 NOPs.)
-  - [x] **XMON under CP/M** - done 2026-10-26: XMON.COM checked (reads only (&C004), the name
-    table and one jumpblock operand - all data already), |CPM,2, XMON -> CP/M branch &ED34-&ED3E
-    observed ("(0100  0000  0100)", "*"); Y under CP/M observed (does nothing, xmon_rom stays 5 -
-    so under CP/M no XMON memory command on &C000-&FFFF). The disc monitor's BIOS
-    branches &EB31 / &EB44 / &EBA8 observed (R, W on the disc copy, L); ESC from @ and ESC = RST 0
-    (&ED91, warm boot to A>) observed.
+- [ ] **Y** - open: the purpose of the second gate-array value with bits 6/5 in `xmon_ram_reader`
+  (and of bits 5 / 6 in `xmon_write_byte`): their effect with a Vortex RAM expansion.
+- [ ] **Paths never tried** (the code is read, the path did not run): I / O with the tape
+  (`|CAS.IN` / `|CAS.OUT`, no tape image), I / O refused under CP/M, load / write error in I / O
+  (`jr nc` &EFCB / &F03C), P with a busy printer (cpcxray always reports it ready), D with a
+  start at &FFxx (blocked: it would read ROM 5 as data), a read error in the disc monitor.
 
 ---
 
 ## 2. Outside |XMON
 
-- [ ] **Rest of the CP/M start chain.**
-  - (done 2026-10-26: `boot_no_cpm_disc` #C483-#C489 - `|CPM,1` with a blank system disc in A:
-    (cpcxray draft), message, J = again, N = BASIC afresh; the read-error branch not tried.)
-  - (done 2026-10-26: VDOS as ROM 0 - `output/machine_vdos_rom0.toml`, ROM copy
-    `output/vdos211x_rom0.rom` as its own target rom0: boots straight into CP/M, `A>`; no new ROM
-    byte read. Map / coverage: `output/vdos211x_rom0_boot.*`, trace up to the motor spin-up:
-    `output/trace_rom0_boot.txt`.)
-  - (done 2026-10-26: same machine, blank system disc in A:, N at "keine CP/M Diskette" ->
-    `cpm_back_to_basic` -> KL FIND COMMAND "BASIC" never returns: the 464 ROM scan stops only at
-    a type-&80 ROM, and VDOS answers every number with type &01. So #C49B `jp rsx_cpm` is not
-    reached there either - commented as unreachable on the 464.)
-  - Probably unreachable, comment as such: `jp l_c48a` after the AMSDOS CP/M boot (#C325-#C327,
-    the AMSDOS boot does not return) and `jp rsx_cpm` when "BASIC" is not found (#C49B-#C49D).
-- [ ] **Headers of the CP/M BIOS routines** (left out in the header pass): Input / Output /
-  Changed for BOOT, WBOOT, SELDSK, HOME, SETTRK, SETSEC, SETDMA, READ, WRITE, SECTRAN and their
-  ROM bodies, after DR's manual section 6.6 (`output/cpm22-m.txt`); check uncertain ones with
-  marker registers.
 - [ ] **Smaller remainders.**
   - `basic_error_patch` &BEAE-&BEB0: the CALL-token branch - test `CALL &xxxx,"text"`.
-  - `hello_run` &BF32 (one byte of the HELLO loader): find its condition.
-  - (done 2026-10-26: `fwb_fdc_sends` #CC19-#CC1B run by FDC status injection &D0.)
-- [x] **`rel_no_data` (#D010-#D014, msg &37) - done 2026-10-26 by simulation:** |GET,1,2000 on a
-  47-byte file with only record 1 (extent 5 missing) -> random_seek sets &FF (&E675), Z still set at
-  &E5ED (the bug, observed); Z cleared by hand -> rel_no_data -> "Record leer" (the manual: error
-  55 "Rekord enthaelt keine Daten"). Bugfix proposal in section 3.
-- [ ] **Clean-up.**
-  - Remove the stale "(not observed)" comments in the relative-file code (`random_call`,
-    `read_random_body`, `write_random_body`, `random_seek`): they ran in the tests.
-- [ ] **cpcxray developer notes** (write the instructions for the developer, with the why):
-  - Access map: under CP/M the VDOS ROM is always paged in. Data reads of ROM 5 by code
-    outside the ROM (a CP/M program in RAM, XMON's RAM reader) are recorded like VDOS's own
-    reads, which pollutes the map. Wish 1: record (or optionally ignore) only data reads made
-    by code inside the target. Wish 2: a way to replace or reset a map and database (today
-    `m1map_load` / `analysis_load` only merge, and there are no backups on save).
-  - Generator: a fully read string table is written as one `defb` of more than 128 bytes, which
-    sjasmplus refuses (`xmon_mnemonics` after the ED test; worked around with one comment per
-    entry). Wish: split long `defb` lines.
-  - Generator: it leaves &BEA7, &BEAA, &BEB3, &BEB6 in `char_io_table` as hex, because they
-    fall inside instructions of the vdos RAM copy at &BEA1...
-
-Stay never read for good (decided, commented): `drive_a_flag` #CC28-#CC29 (never called); the
-two-byte block maps #E06C-#E55B are not unreachable - used by any format with DSM >= 256 (e.g. a
-user's driver with its own DPH / DPB); observed 2026-10-26 with a 2K-block DPB (`test_single_map`). (&FFC0-&FFFF: judged 2026-10-26 -
-`rom_tail_copy`, a fully scrambled duplicate of &FF40-&FF7F, unreachable; read once on purpose.)
+  - Cold boot: the read-error branch (`jr nc,boot_no_cpm_disc`) - same code as the &E5 case,
+    not tried.
 
 ---
 

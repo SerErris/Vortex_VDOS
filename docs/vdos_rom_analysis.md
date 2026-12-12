@@ -98,7 +98,7 @@ VDOS works in **two environments**, which never run at the same time:
 - **BASIC (the "VDOS part"):** the CPC firmware and BASIC run. VDOS replaces AMSDOS's disc
   handling (the CAS jumpblock), adds RSX commands and a turnkey start.
 - **CP/M:** `|CPM,1` starts Vortex's own 44K CP/M 2.2 from disc. The CP/M BDOS and CCP come
-  from the disc, and Athe ROM provides the **BIOS**.
+  from the disc, and the ROM provides the **BIOS**.
 
 Under both runs the same layered code:
 
@@ -2336,8 +2336,8 @@ Every line of &C616-&C7D4 and every table entry has run (with injection for the 
 | SECTRAN | no translation: HL = BC (the DPHs have XLT = 0) |
 
 They ran in every CP/M test (DIR, STAT, SAVE, PIP, the programs of 6.4 and 6.8). Their headers in
-the source still say "Not analysed in detail yet" (todo 2: Input / Output / Changed after DR's
-manual).
+the source give Input / Output / Changed since 2026-12-12 (taken from the code, not checked with
+marker registers).
 
 **WBOOT** is reached through &0000 (`JP` to the jumpblock's WBOOT) after every program and after
 Ctrl-C. `bios_wboot` is `CALL bios_entry / DEFW &C4AA`, so `wboot_body` runs in the firmware's
@@ -2698,9 +2698,9 @@ How: offline register analysis of the listing (`output/tools/regflow.py`: livene
 Soft 968 manual), applied with `hdr_apply.py` (223 headers changed). Uncertain cases were
 checked in the emulator with marker registers (IX = &1234, BC = &1111, DE = &2222, HL = &3333
 before the call). Not covered: the specials `cas_dispatcher`, `rom_init`, `setup_drive_tables`,
-`rsx_files`, whose headers were written by hand, and the CP/M BIOS disc functions BOOT … SECTRAN
-(&C31D-&C377): their headers still lack Input / Output / Changed and say "Not analysed in detail
-yet", although the functions themselves are described in 6.5 (todo 2).
+`rsx_files`, whose headers were written by hand. The CP/M BIOS disc functions BOOT … SECTRAN
+(&C31D-&C377) were left out too; their Input / Output / Changed were added by hand on 2026-12-12
+from the code (6.5).
 
 **VDOS register behaviour of the CAS entries** (observed; programs written for the firmware
 manual expect fewer changed registers): CAS RETURN, CAS IN CHAR, CAS IN CLOSE and CAS OUT ABANDON
@@ -2762,37 +2762,17 @@ list has run or been read in the emulator. What is left (from `project/todo.md`)
      purpose with a Vortex RAM expansion is not known;
    - why `drive_a_flag` (&CC28) exists;
    - `jp rsx_cpm` &C49B was only checked on the 464 (the 664 / 6128 ROM scan was not checked).
-4. **Source and annotations** (todo 2):
-   - the headers of the CP/M BIOS disc functions BOOT … SECTRAN still lack Input / Output /
-     Changed (after DR's manual, section 6.6);
-   - stale comments in the annotations (this document has the current state; the source is
-     generated, so they are fixed in `project/annotations.txt`):
-     - "Not analysed in detail yet": `bios_wboot`, `bios_seldsk`, `bios_home`, `bios_settrk`,
-       `bios_setsec`, `bios_setdma`, `bios_sectran`, `bios_write`, `bios_read` (6.5);
-     - "open" / "meaning open": `fast_flag` and `cpm_rom_iy` (6.7, 7.3), the jumpblock note "who
-       copies them there" (6.5), &BE00 in `rsx_xmon` (3.5.18), &BE04 in `cas_entry_setup` (5.2);
-     - "not observed" although observed: `call nz,rsx_disc` in `rom_init` (start without AMSDOS),
-       the swapped branch of `setup_drive_tables` (3.5.7), `char_list_status` / `char_list_out`
-       (6.4), the HELLO loader's GET STATUS branch &BF12 (3.5.17), `record_buffer_hl` and
-       `random_call`, `read_random_body`, `write_random_body`, `random_seek` (3.5.15), the
-       `crypt_record` calls in the CAS input / output (3.5.9), message &18 (3.5.3), `frc_format`
-       (3.5.10), `xmon_cpm_mode` "what sets &FF" (3.5.18), the non-hex key &FAAC and the &8000
-       reader in `xmon_read_byte` (3.5.18), `xmon_save_low_ram` "why XMON keeps this copy",
-       `xmon_command_loop` / `xmon_find_command` research notes, the trace flags in
-       `xmon_printer_switch`, and about ten XMON headers "more XMON code (not analysed)";
-     - to be checked against the access map: `de_error` (ST0 not ready), `set_ext_bin` in
-       `vdos_cas_out_close`, the word wrap in the message printer, the "other error" exit in
-       `fdc_rw_result`;
-     - `setup_drive_tables` calls &BE42 "the 3" drive's XPB", but it ends as drive A's DPB copy in
-       both drive orders (7.1);
-   - notes for the cpcxray developer (access map polluted by ROM reads of code outside the
-     target, long `defb` lines, hex values inside the RAM copy at &BEA1).
+4. **Source and annotations:** the stale comments ("Not analysed in detail yet", "not observed",
+   "meaning open" where the doc already had the answer) were corrected in
+   `project/annotations.txt` on 2026-12-12, and the source was generated again (`source_verify`:
+   identical). Every "not observed" left in the source marks a path that really never ran
+   (item 2). Still open: the notes for the cpcxray developer (access map polluted by ROM reads
+   of code outside the target, long `defb` lines, hex values inside the RAM copy at &BEA1).
 5. **Bugs.** 25 bugs with place, cause, fix and test are in `project/bugs.md` (relative files,
    CAT, the ASCII file end, `|ATTRIBUT`, `|FORMAT`, SIO, WBOOT message, XMON L / R / A / T / M /
    O / @). The patch proposals are to be tried on a copy of the ROM (todo 3); none has been
    applied.
-6. **The manual for 2.11-X** (todo 2a): `project/Vortex_X-Laufwerke_Manual_2.11-X.md` and the
-   English translation exist. Not yet checked line by line in "VDOS und CP/M intern": the offsets
-   of the relocatable RAM area and the header table, &BE42, the relative-file channel structure,
-   the time constants table and the part "CP/M unter der Lupe" (DPB, DPH, BIOS vector, BDOS
-   functions). Chapters 4-7 of this document are the source for it.
+6. **The manual for 2.11-X:** `project/Vortex_X-Laufwerke_Manual_2.11-X.md` and the English
+   translation are complete. "VDOS und CP/M intern" was checked line by line against the source
+   on 2026-12-12 (RAM tables, relocatable area, CAS headers, relative-file area, time constants,
+   "CP/M unter der Lupe").

@@ -143,7 +143,7 @@ xmon_user_jump          EQU #BEFA       ; 1 byte: XMON: &C3 (JP) put here by xmo
 xmon_user_pc            EQU #BEFB       ; 2 bytes: XMON user PC (manual) for G / T; shown by R as "XP", edited after SP (R skips the internal byte &BEFA)
 xmon_index_disp         EQU #BEFD       ; 1 byte: XMON L: the displacement d of an (IX+d) / (IY+d) instruction (manual: "Distanz bei relativen Z80 Befehlen"; research: REL_DISTANCE_Z80_CMD). Written by xll_index (&F202) from the byte after the opcode, shown by xlo_hl_ind (&F2B4) unsigned (observed 2026-10-26: d = &05 and &FD). Relative jumps do not use it (xlo_fb reads the byte itself)
 xmon_printer_saved      EQU #BEFE       ; 1 byte: XMON: the printer switch kept by xmon_hex_byte_quiet (manual: "internes Flag"); xmon_input_byte / _word put it back into xmon_printer_switch after each quiet output, xmon_edit_word does not (bug, observed)
-xmon_printer_switch     EQU #BEFF       ; 1 byte: XMON flags (manual: "internes Flag"): bit 0 = printer echo, set / cleared by P (observed 00 -> 01 -> 00), tested by xmon_out_char; bits 7-5 = trace flags of T (tested by xmon_breakpoint &F904, not observed yet). xmon_hex_byte_quiet clears bit 0 for a moment and keeps the old value in xmon_printer_saved
+xmon_printer_switch     EQU #BEFF       ; 1 byte: XMON flags (manual: "internes Flag"): bit 0 = printer echo, set / cleared by P (observed 00 -> 01 -> 00), tested by xmon_out_char; bits 7-5 = trace flags of T (tested by xmon_breakpoint &F904, observed in T). xmon_hex_byte_quiet clears bit 0 for a moment and keeps the old value in xmon_printer_saved
 
 ; ---- basic: BASIC 1.0 (CPC 464) variables used by VDOS ----
 basic_stmt_ptr          EQU #AE34       ; 2 bytes: BASIC 1.0 (464): address of the byte before the current statement (&003F in direct mode); memory map, read by basic_error_patch
@@ -162,8 +162,8 @@ autostart_string        EQU #B052       ; 128 bytes: Autostart string (INSTALL, 
 bios_caller_sp          EQU #B0D2       ; 2 bytes: Stack pointer of the CP/M caller while bios_entry runs on its own stack below &C000
 reg_save_mode           EQU #B0D4       ; 1 byte: bios_set_reg_save: 0 = bios_entry saves the alternate registers, IX and IY (default, set by the |CPM,1 boot); &FF = bios_entry_fast, no saving (BC' must keep the firmware's value)
 sio_wr5                 EQU #BE01       ; 2 bytes: Copies of the DART write register 5 (DTR, Tx bits, Tx enable, RTS) for the status handshake: +0 meant for channel A, +1 for channel B - but the code tells the channels apart by bit 0 of the control port, which is 1 for both (&FADD, &FADF), so both use +1 (&BE02) and +0 stays 0 (observed: &00 &6A after SET SIO). Set by dart_init_channel, used by sio_in_status
-fast_flag               EQU #BE7C       ; 1 byte: Under CP/M: FAST flag (manual), toggled by bios_select_format A = &FE: 0 = normal text output (TXT RESET), else the |FAST patch (fast_install). Code read, not observed
-cpm_rom_iy              EQU #BE7D       ; 2 bytes: IY for the ROM code under CP/M, saved by the |CPM,1 boot (&AB68 observed; what it points to: open)
+fast_flag               EQU #BE7C       ; 1 byte: Under CP/M: FAST flag (manual), toggled by bios_select_format A = &FE: 0 = normal text output (TXT RESET), else the |FAST patch (fast_install). Observed through RSX &83 with A = &FE (under BASIC the same byte is eof_test_1a)
+cpm_rom_iy              EQU #BE7D       ; 2 bytes: IY for the ROM code under CP/M, saved by the |CPM,1 boot (&AB68 observed): the workspace base of the disc BIOS under CP/M - its buffers (ALV, DIRBUF, host buffer, DPHs, CSVs, DPB slots) lie at &ACF8-&B045, above the BIOS jumpblock &AC00 (computed from dph_templates; DPH &AFA6 observed)
 
 ; ---- bdos: VDOS's internal BDOS (Vortex's implementation after Digital Research's CP/M 2.2 BDOS) - &BE09-&BE2D; the boot hook borrows &BE24-&BE2D before ----
 bdos_dph                EQU #BE09       ; 2 bytes: DPH of the drive selected by bdos_select_fcb_drive
@@ -318,8 +318,8 @@ cpm_ext_sio_b_out:
 ; RAM copy (CP/M): CP/M 2.2 BIOS jumpblock &AC00-&AC32 of the 44K CP/M (from &C0D2) [#AC00]
 ; Contents:     17 JPs into ROM 5, the standard CP/M 2.2 BIOS jumpblock (BOOT ... SECTRAN).
 ;               |CPM,1 enters the boot sector with BC = &C0D2; the boot sector copies the 51
-;               bytes to &0500 (LDIR at &0108, observed), from where they reach &AC00, the BIOS
-;               address of the 44K CP/M (who copies them there: open).
+;               bytes to &0500 (LDIR at &0108, observed). The copy at &AC00, the BIOS address of
+;               the 44K CP/M, is made by wboot_body from &C0D2 at every warm boot (observed).
 cpm_boot:
         jp bios_boot                    ; BIOS 0 BOOT -> bios_boot
 cpm_wboot:
@@ -695,7 +695,7 @@ rom_init_set_far:
         bit 7,a
         res 7,a
         ld (hl),a                       ; ... in our ROM: every CAS call now enters VDOS
-        call nz,rsx_disc                ; own workspace: also switch the CAS entries to disc (|DISC; not observed)
+        call nz,rsx_disc                ; own workspace: also switch the CAS entries to disc (|DISC; observed in the start without AMSDOS)
         ld a,#02
         ld (disarm_break_count),a       ; &BE2D = 2: KM DISARM BREAK calls until the post-boot setup at &C2B4 (counted down by the hook)
         call hook_km_disarm_break       ; hook KM DISARM BREAK (&BB48)
@@ -930,7 +930,7 @@ rsx_cpm:
 cpm_vdos_boot:
         ld (drives_swapped),a           ; drives_swapped (observed: 0 for |CPM,1, 1 for |CPM,2; bios_boot joins here)
         call KL_CURR_SELECTION          ; A = our ROM number
-; Common end of the VDOS CP/M start: rom_init (VDOS as ROM 0, not observed), rsx_cpm with
+; Common end of the VDOS CP/M start: rom_init (VDOS as ROM 0, observed 2026-10-26), rsx_cpm with
 ; |CPM,1 / |CPM,2 and bios_boot (both through cpm_vdos_boot: drives_swapped = A, A = our ROM
 ; number). |CPM without a parameter does not come here: cpm_amsdos_boot far-calls AMSDOS's CP/M
 ; boot (ROM 7, &C1DC).
@@ -941,7 +941,12 @@ rom_init_foreground:
 ; ----------------------------------------------------------------------
 ; Subroutine: bios_wboot [#C34B]
 ; Tasks:        CP/M 2.2 BIOS function 1 WBOOT: through the BIOS entry handler (&B046).
-;               Not analysed in detail yet.
+;               CALL bios_entry / DEFW &C4AA: wboot_body runs in the firmware's environment - it
+;               writes a pending host buffer back, reloads CCP and BDOS from the system tracks,
+;               copies the BIOS jumpblock to the BIOS base and jumps to the CCP. Observed (every
+;               warm boot under |CPM,1 / |CPM,2).
+; Input:        -
+; Output:       does not return (jumps to the CCP)
 ; Called by:    cpm_wboot (CP/M BIOS jumpblock)
 bios_wboot:
         call bios_entry                 ; WBOOT: through bios_entry to &C4AA
@@ -949,7 +954,11 @@ bios_wboot:
 ; ----------------------------------------------------------------------
 ; Subroutine: bios_seldsk [#C350]
 ; Tasks:        CP/M 2.2 BIOS function 9 SELDSK: through the BIOS entry handler (&B046).
-;               Not analysed in detail yet.
+;               CALL bios_entry / DEFW &C7D5: seldsk in the firmware's environment (DPH, SPECIFY,
+;               format detection of the 3" drive). Observed (every CP/M disc access).
+; Input:        C = drive, E = see seldsk
+; Output:       HL = DPH of the drive, 0 for a drive >= 2
+; Changed:      AF, BC, DE, HL (mode 0: bios_entry_handler keeps the alternate registers, IX, IY)
 ; Called by:    cpm_seldsk (CP/M BIOS jumpblock)
 bios_seldsk:
         call bios_entry                 ; SELDSK: through bios_entry to &C7D5 (as dos_seldsk)
@@ -957,7 +966,10 @@ bios_seldsk:
 ; ----------------------------------------------------------------------
 ; Subroutine: bios_home [#C355]
 ; Tasks:        CP/M 2.2 BIOS function 8 HOME: track 0 (C = 0) and falls into bios_settrk.
-;               Not analysed in detail yet.
+;               If no write is pending (deblock_flags bit 7 clear), the host buffer is marked
+;               invalid (bit 6 cleared), as in DR's sample BIOS. Observed (has run).
+; Input:        -
+; Changed:      AF, C, HL
 ; Called by:    cpm_home (CP/M BIOS jumpblock)
 bios_home:
         ld hl,deblock_flags
@@ -969,7 +981,9 @@ home_track0:
 ; ----------------------------------------------------------------------
 ; Subroutine: bios_settrk [#C360]
 ; Tasks:        CP/M 2.2 BIOS function 10 SETTRK: track C to &BE54.
-;               Not analysed in detail yet.
+;               Observed (has run).
+; Input:        C = track
+; Changed:      A
 ; Called by:    cpm_settrk (CP/M BIOS jumpblock)
 ; Entered from: bios_home (falls through)
 bios_settrk:
@@ -979,7 +993,9 @@ bios_settrk:
 ; ----------------------------------------------------------------------
 ; Subroutine: bios_setsec [#C365]
 ; Tasks:        CP/M 2.2 BIOS function 11 SETSEC: sector C to &BE55.
-;               Not analysed in detail yet.
+;               Observed (has run).
+; Input:        C = sector (128-byte record of the track)
+; Changed:      A
 ; Called by:    cpm_setsec (CP/M BIOS jumpblock)
 bios_setsec:
         ld a,c
@@ -988,7 +1004,9 @@ bios_setsec:
 ; ----------------------------------------------------------------------
 ; Subroutine: bios_setdma [#C36A]
 ; Tasks:        CP/M 2.2 BIOS function 12 SETDMA: DMA address BC to &BE60.
-;               Not analysed in detail yet.
+;               Observed (has run).
+; Input:        BC = DMA address
+; Changed:      none
 ; Called by:    cpm_setdma (CP/M BIOS jumpblock)
 bios_setdma:
         ld (dma_address),bc
@@ -996,7 +1014,10 @@ bios_setdma:
 ; ----------------------------------------------------------------------
 ; Subroutine: bios_sectran [#C36F]
 ; Tasks:        CP/M 2.2 BIOS function 16 SECTRAN: no translation: HL = BC.
-;               Not analysed in detail yet.
+;               The DPHs have no translation table (XLT = 0). Observed (has run).
+; Input:        BC = logical sector, DE = translation table (ignored)
+; Output:       HL = BC
+; Changed:      HL
 ; Called by:    cpm_sectran (CP/M BIOS jumpblock)
 bios_sectran:
         ld h,b
@@ -1005,7 +1026,11 @@ bios_sectran:
 ; ----------------------------------------------------------------------
 ; Subroutine: bios_write [#C372]
 ; Tasks:        CP/M 2.2 BIOS function 14 WRITE: through the BIOS entry handler (&B046).
-;               Not analysed in detail yet.
+;               CALL bios_entry / DEFW &C8AA: write_record (deblocking) in the firmware's
+;               environment. Observed (SAVE and PIP under CP/M, W of the XMON disc monitor).
+; Input:        C = write type: 0 normal, 1 directory, 2 first record of an unallocated block
+; Output:       A = 0: ok; else error
+; Changed:      AF, BC, DE, HL (mode 0: bios_entry_handler keeps the alternate registers, IX, IY)
 ; Called by:    cpm_write (CP/M BIOS jumpblock)
 bios_write:
         call bios_entry                 ; WRITE: through bios_entry to &C8AA (as dos_write)
@@ -1013,7 +1038,11 @@ bios_write:
 ; ----------------------------------------------------------------------
 ; Subroutine: bios_read [#C377]
 ; Tasks:        CP/M 2.2 BIOS function 13 READ: through the BIOS entry handler (&B046).
-;               Not analysed in detail yet.
+;               CALL bios_entry / DEFW &C89A: read_record (deblocking) in the firmware's
+;               environment. Observed (every CP/M disc read).
+; Input:        -
+; Output:       A = 0: ok; else error
+; Changed:      AF, BC, DE, HL (mode 0: bios_entry_handler keeps the alternate registers, IX, IY)
 ; Called by:    cpm_read (CP/M BIOS jumpblock)
 bios_read:
         call bios_entry                 ; READ: through bios_entry to &C89A (as dos_read)
@@ -1499,7 +1528,7 @@ bios_set_retry_count:
 ;               workspace offsets into absolute addresses; store drive A's DPH in dph_drive_a.
 ;               Then copy the 25-byte XPBs into the DPB slots (workspace+&4AC drive A, +&4C5
 ;               drive B): with drives_swapped = 0 the 3" XPB to drive A and the Vortex XPB to drive B,
-;               otherwise swapped (not observed). &BE42 = address of the 3" drive's XPB.
+;               otherwise swapped (observed with |X). &BE42: SP scratch, then drive A's DPB copy (read).
 ; Input:        IY = VDOS workspace, drives_swapped
 ; Output:       -
 ; Changed:      AF, BC, DE, HL; interrupts are disabled while SP walks the DPHs
@@ -1545,7 +1574,7 @@ sdt_copy_xpbs:
         call workspace_offset           ; ... to drive B's DPB (workspace+&4C5)
         push af
         jr copy_xpb_bytes               ; copy it
-; drives_swapped <> 0: Vortex drive is A, 3" drive is B (not observed)
+; drives_swapped <> 0: Vortex drive is A, 3" drive is B (observed with |X and |CPM,2)
 sdt_swapped:
         ld de,#04C5                     ; swapped (observed with |X): 3" XPB to drive B's DPB ...
         call copy_xpb                   ; ... &BE42 = its address
@@ -1820,10 +1849,10 @@ con_crt_out:
 ; Tasks:        LIST status for the character I/O table of bios_listst: printer busy?
 ;               Code (classified statically 2026-10-25: the table entries #C6F7 / #C6FD and
 ;               the stubs #C712 / #C715 / #C717 point here, raw opcodes give a clean
-;               instruction run up to #C717). Not observed (CP/M side, Part B).
+;               instruction run up to #C717). Observed: LISTST test LS.COM with LST: = LPT: (A = &FF).
 ; Output:       A = &FF printer ready, 0 busy
 ; Changed:      AF
-; Called by:    character I/O table of bios_listst (not observed)
+; Called by:    character I/O table of bios_listst (LISTST with LST: = LPT:)
 char_list_status:
         call MC_BUSY_PRINTER            ; CY = 1: busy
         ccf                             ; CY = 1: ready
@@ -1839,7 +1868,7 @@ char_list_status:
 ;               &C703) the question came; J went on printing, N gave a warm boot to A>.
 ; Input:        C = character
 ; Changed:      AF, B
-; Called by:    character I/O table of bios_listst (not observed)
+; Called by:    character I/O table of bios_list (LIST with LST: = LPT:)
 char_list_out:
         ld a,c                          ; character
         ld b,#32                        ; 50 tries
@@ -2688,10 +2717,10 @@ frc_transfer:
         ld a,(fdc_result+1)             ; ST1 bit 7: end of cylinder ...
         add a,a                         ; ST1 bit 7 (EN) into CY
         ret c                           ; ... = normal end at EOT: ok (observed: a normal read on drive B gives ST0 &41, ST1 &80 - abnormal by ST0, ok by EN)
-        xor a                           ; (not observed) other error: CY = 0, Z (count a try)
+        xor a                           ; other error (has run): CY = 0, Z (count a try)
         ret
 frc_format:
-        ld a,#14                        ; (not observed) FORMAT: N (XPB byte &14) ...
+        ld a,#14                        ; FORMAT (observed with |FORMAT): N (XPB byte &14) ...
         call fdc_write_xpb_byte
         ld a,#10                        ; ... SC: sectors per track (XPB byte &10) ...
         call fdc_write_xpb_byte
@@ -2991,7 +3020,7 @@ frr_error:
 ;               &60 - sense_drive_status judges the result like a normal command by bits 7-6 of
 ;               its first byte, and ST3's write-protect bit 6 looks like "abnormal". So GET STATUS
 ;               cannot report a write-protected disc as a status; the HELLO loader has an extra
-;               branch for this case (&BF12: test bit 5 of &BE4B, not observed yet).
+;               branch for this case (&BF12: test bit 5 of &BE4B; observed with a write-protected HELLO disc).
 ; Input:        A = drive (unit)
 ; Output:       CY = 1: A = ST3; CY = 0: error (fdc_result at &BE4B)
 ; Changed:      AF
@@ -3510,7 +3539,7 @@ pm_done:
 ;               &C3  number in C, 3 digits (DE = C, then print_number_3)
 ;               other bytes with bit 7 set: nested message, jp print_message
 ;               a space with the cursor beyond the window's right column - 4: CR LF instead
-;               (word wrap, not observed); everything else: TXT OUTPUT.
+;               (word wrap, has run); everything else: TXT OUTPUT.
 ;               Because &C0-&C3 are tested first, messages &40-&43 cannot be nested (the table
 ;               only has &00-&3D). Two number codes give a message two parameters, e.g. msg &39
 ;               "<DE>K in <C> Files, ".
@@ -3632,7 +3661,7 @@ pmc_space_checked:
         pop hl
         jr nc,pmc_print_char            ; no: print the space
         pop af
-        jp print_crlf                   ; yes: CR LF instead of the space - word wrap (not observed)
+        jp print_crlf                   ; yes: CR LF instead of the space - word wrap (has run)
 ; print the character or control code
 pmc_print_char:
         pop af                          ; plain character or control code (CR, LF, ...)
@@ -3678,7 +3707,7 @@ workspace_offset:
 ; ----------------------------------------------------------------------
 ; Subroutine: record_buffer_hl [#CD91]
 ; Tasks:        HL = address of the 128-byte record buffer (workspace+&E0); falls into
-;               iy_offset_hl. Read, not observed yet (relative file commands).
+;               iy_offset_hl. Observed (|REN, relative files).
 ; Input:        IY = VDOS workspace
 ; Output:       HL = workspace+&E0
 ; Changed:      HL, F
@@ -3809,7 +3838,7 @@ disc_end:
         ld a,#00                        ; A = 0 ...
         ret c                           ; ... ok
 de_error:
-        ld hl,fdc_result                ; (not observed) error: ST0 not ready bit ...
+        ld hl,fdc_result                ; error (observed: N at a disc error question): ST0 not ready bit ...
         ld a,(hl)
         and #08
         inc hl
@@ -4897,7 +4926,7 @@ vdos_cas_in_open:
         ld a,(iy+#2E)                   ; first extension byte &FF = no extension given?
         inc a
         jr z,cio_try_extensions         ; yes: try the default extensions
-        call ix_in_header               ; an extension was given (not observed): IX = input header
+        call ix_in_header               ; an extension was given (observed: LOAD "TB.BAK"): IX = input header
         ld (ix+#00),#FF                 ; access mode &FF
         call search_first               ; search the file
         jp z,error_not_found            ; not there: "<name> wurde nicht gefunden"
@@ -5028,7 +5057,7 @@ cas_ok:
 ; ----------------------------------------------------------------------
 ; Subroutine: read_records [#D41A]
 ; Tasks:        Read BC records of the input file to DE (128 bytes each); protected files
-;               (type bit 0) are decoded with crypt_record (not observed).
+;               (type bit 0) are decoded with crypt_record (observed: RUN of a SAVE ,P file, |CODE).
 ; Input:        BC = records, DE = destination, IX = input header; IY = VDOS workspace
 ; Output:       CY = 1: all read, DE after them; else NC/NZ at the end of the file, BC = records not read
 ; Changed:      AF, BC, DE, HL
@@ -5077,7 +5106,7 @@ vdos_cas_in_char:
         ld a,(eof_test_1a)              ; &1A test on?
         or a
         jr z,cic_return                 ; no (as observed): return the character
-        pop af                          ; (not observed) the character ...
+        pop af                          ; the character (observed with &BE7C = &FF) ...
         cp #1A                          ; ... &1A?
         scf
         ret nz                          ; no: CY = 1, the character
@@ -5329,7 +5358,7 @@ vdos_cas_out_close:
 coc_not_basic:
         cp #02                          ; ... 1 = binary?
         jr nz,coc_no_extension          ; binary?
-        call set_ext_bin                ; (not observed) .BIN
+        call set_ext_bin                ; .BIN (observed: SAVE ,B)
         jr coc_header_and_rename
 coc_no_extension:
         call set_ext_blank              ; anything else: no extension
@@ -5549,7 +5578,7 @@ ofb_buffer_empty:
         jp cas_ok                       ; ok
 ; ----------------------------------------------------------------------
 ; Subroutine: write_records [#D6B9]
-; Tasks:        Write BC records from DE to the output file; protected files are coded first (crypt_record, not observed).
+; Tasks:        Write BC records from DE to the output file; protected files are coded first (crypt_record, observed: SAVE ,P).
 ; Input:        BC = records, DE = data, IX = output header; IY = VDOS workspace
 ; Changed:      AF, BC, DE, HL
 ; Called by:    out_flush_buffer
@@ -5561,7 +5590,7 @@ write_records:
         push de
         bit 0,(ix+#17)                  ; protected file?
         jr z,wr_write_one               ; no (as observed)
-        push bc                         ; (not observed) copy the record to the record buffer ...
+        push bc                         ; protected (observed: SAVE ,P): copy the record to the record buffer ...
         ld hl,#00E0                     ; record buffer ...
         call iy_offset_hl
         push hl
@@ -7059,7 +7088,7 @@ in_check_open:
 ; Output:       IY = workspace; (iy+&23/24) = SP the error exit returns with; AF, HL kept
 ; Changed:      F, IY
 ; Called by:    in_open_check, out_open_check, in_check_open, out_check_open, cas_entry
-; RAM:          &BE82 = 0 (last CAS error), &BE04 = &FF (meaning open)
+; RAM:          &BE82 = 0 (last CAS error), &BE04 = &FF (xpb_cache_drive: the drive tables are looked up again)
 cas_entry_setup:
         call load_workspace_iy          ; IY = VDOS workspace
         push hl
@@ -7378,7 +7407,7 @@ error_read_only:
         ld a,#19                        ; msg &19 "<name> hat Schreibschutz", name at DE (observed, from check_rodir)
         jr error_message
 error_exists:
-        ld a,#18                        ; msg &18 "<name> existiert bereits", name from the name FCB (not observed; used by |REN)
+        ld a,#18                        ; msg &18 "<name> existiert bereits", name from the name FCB (observed: |REN)
         jr error_with_name
 ; ----------------------------------------------------------------------
 ; Subroutine: error_not_found .. cas_error_exit [#DEE7]
@@ -8030,7 +8059,7 @@ dcs_compare:
         cp (hl)                         ; compare
         scf
         ret z                           ; equal: ok
-        call compare_cdrmax             ; (not observed) different: beyond cdrmax it does not count
+        call compare_cdrmax             ; different (has run): beyond cdrmax it does not count
         ccf
         ret
 ; ----------------------------------------------------------------------
@@ -8958,10 +8987,10 @@ sfv_store:
         ret
 ; ----------------------------------------------------------------------
 ; Subroutine: read_random [#E5B2]
-; Tasks:        Read the record of the random record number (FCB+33) - entry of the relative files (after Digital Research's CP/M 2.2 BDOS routine randiskread / randiskwrite). Read, not observed (no relative files used).
+; Tasks:        Read the record of the random record number (FCB+33) - entry of the relative files (after Digital Research's CP/M 2.2 BDOS routine randiskread / randiskwrite). Observed (|GET, |PUT).
 ; Input:        IX = the channel block (FCB at IX+&0D, record buffer through record_buffer_de); IY = VDOS workspace
 ; Changed:      AF, BC, DE, HL
-; Called by:    relative file RSX commands (|GET, |PUT; research)
+; Called by:    rel_read_random (|GET, |PUT)
 ; Calls:        random_call
 read_random:
         push de
@@ -8973,10 +9002,10 @@ read_random:
         jr rr_return
 ; ----------------------------------------------------------------------
 ; Subroutine: write_random [#E5BE]
-; Tasks:        Write the record of the random record number (FCB+33) - entry of the relative files (after Digital Research's CP/M 2.2 BDOS routine randiskread / randiskwrite). Read, not observed (no relative files used).
+; Tasks:        Write the record of the random record number (FCB+33) - entry of the relative files (after Digital Research's CP/M 2.2 BDOS routine randiskread / randiskwrite). Observed (|PUT).
 ; Input:        IX = the channel block (FCB at IX+&0D); IY = VDOS workspace
 ; Changed:      none
-; Called by:    relative file RSX commands (|GET, |PUT; research)
+; Called by:    rel_write_random (|PUT)
 ; Calls:        random_call
 write_random:
         push de
@@ -8992,7 +9021,7 @@ rr_return:
         pop de
         ret
 random_call:
-        push ix                         ; (not observed) record buffer, FCB at IX+13, call the body
+        push ix                         ; record buffer, FCB at IX+13, call the body
         call record_buffer_de
         call set_dma_de
         ld de,#000D
@@ -9003,19 +9032,19 @@ random_call:
         pop ix
         ret
 read_random_body:
-        call bdos_select_fcb_drive      ; (not observed)
+        call bdos_select_fcb_drive      ; (observed)
         res 1,(iy+#15)
         call random_seek
         call z,read_seq_core            ; Z: read the record - also after random_seek's error exit, because set_file_write_flag keeps Z (bug; observed with F = &64 and (iy+&21) = &FF for a missing extent)
         ret
 write_random_body:
-        call bdos_select_fcb_drive      ; (not observed)
+        call bdos_select_fcb_drive      ; (observed)
         set 1,(iy+#15)
         call random_seek
         call z,write_seq_core
         ret
 random_seek:
-        res 3,(iy+#19)                  ; (not observed) extent and module of the random record; open / make it (DR rseek)
+        res 3,(iy+#19)                  ; extent and module of the random record; open / make it (DR rseek)
         ld de,(bdos_fcb)
         ld hl,#0021
         add hl,de
@@ -9777,11 +9806,12 @@ xmon_disc_command_table:
 ; ----------------------------------------------------------------------
 ; Subroutine: xmon_cpm_mode [#EB22]
 ; Tasks:        Test whether XMON runs under CP/M: A = xmon_cpm_flag (manual: 0 = VDOS active,
-;               &FF = CP/M active), Z = VDOS. Observed: Z from BASIC. What sets &FF is not
-;               found in the code read so far (the CP/M command XMON).
+;               &FF = CP/M active), Z = VDOS. Observed: Z from BASIC, NZ under CP/M. &FF is
+;               set by the CP/M program XMON.COM (observed 2026-10-26), not by the ROM.
 ; Output:       A = xmon_cpm_flag; Z = VDOS / BASIC, NZ = CP/M
 ; Changed:      AF
-; Called by:    rsx_xmon, more XMON code (not analysed)
+; Called by:    rsx_xmon, xmon_cmd_rom_select, xmon_cmd_input, xmon_cmd_output, xdm_select_drive,
+;               xdm_read_record, xdm_cmd_write
 xmon_cpm_mode:
         ld a,(xmon_cpm_flag)            ; the CP/M flag
         or a                            ; Z = 0 = VDOS
@@ -10013,7 +10043,7 @@ xdm_status_line:
         ld e,#42                        ; ... "B:" + the buffer address
         call xdm_out_word_field
         call xdm_block_number           ; the block number of T / S - CY = 1 only from the first track after the reserved ones ...
-        jr nc,xsl_done                  ; ... else no G field (read)
+        jr nc,xsl_done                  ; ... else no G field (observed: T00)
         ld a,l                          ; A = the block (low byte) ...
         ld e,#47                        ; ... "G:" + the block (not in the manual; observed G:00)
         call xdm_out_a_field
@@ -10057,7 +10087,7 @@ xdm_out_key_colon:
 ;               (sek_track < dpb_off): NC, no block. Observed: T = 2 = dpb_off, S = 0 -> block 0.
 ; Output:       CY = 1: HL = the block; NC: a reserved track
 ; Changed:      AF, BC, DE, HL
-; Called by:    xdm_status_line, the G command (&EC66, not analysed)
+; Called by:    xdm_status_line, xdm_check_block, xdm_cmd_block
 ; Calls:        add_a_hl, shift_hl_right
 xdm_block_number:
         ld hl,(sek_track)               ; HL = the track (sek_track) ...
@@ -10293,8 +10323,8 @@ xdm_cmd_fill:
 ;               xmon_show_file_info (CP/M)
 rsx_xmon:
         xor a                           ; A = 0 ...
-        ld (#BE00),a                    ; ... to &BE00 (an XMON / disc monitor byte; not in the manual's tables, meaning open)
-        push af                         ; AF (A = 0) stays on the caller's stack (below xmon_saved_sp) - read: the ESC exit pops it
+        ld (#BE00),a                    ; ... to &BE00 (the disc monitor flag: &FF while @ runs; not in the manual's tables)
+        push af                         ; AF (A = 0) stays on the caller's stack (below xmon_saved_sp) - the ESC exit pops it (observed)
         push bc                         ; keep BC over the mode change
         ld a,#02                        ; MODE 2 ...
         call SCR_SET_MODE               ; ... (clears the screen)
@@ -10329,7 +10359,7 @@ xmon_init:
         inc hl                          ; HL = &0032 for the RST 3 / DEFW written by xmon_set_far_jump
         call xmon_set_far_jump          ; ... RST 3 / DEFW &BED0 (observed: &0030 = FD E5 DF D0 BE)
 ; XMON command loop: SP back to the caller's stack (xmon_saved_sp), prompt "*", wait for a
-; command key. Research: the commands come back here (not observed yet).
+; command key. Every command comes back here through xmon_command_done (observed).
 xmon_command_loop:
         ld sp,(xmon_saved_sp)           ; back to the caller's stack ...
 xmon_prompt:
@@ -10377,8 +10407,8 @@ xmon_command_key:
 ; Input:        A = the key, DE = the table
 ; Output:       not found: HL unchanged, DE = table end, NZ (found: does not return)
 ; Changed:      B, DE, flags (found: also HL / stack as described)
-; Called by:    xmon_command_key (xmon_command_table); research: also the disc monitor (&EAD8)
-;               with its own table - not observed
+; Called by:    xmon_command_key (xmon_command_table); also the disc monitor's key loop (&EAD8)
+;               with xmon_disc_command_table (observed)
 ; Calls:        load_hl_indirect
 xmon_find_command:
         ex de,hl                        ; HL = the table, DE = the caller's HL
@@ -10506,7 +10536,7 @@ xz_store:
 ; Input:        HL = where the RST 3 goes, DE = the 3-byte far address, BC = the target
 ; Output:       HL = DE + 2, DE = HL + 2 (swapped and advanced), A = this ROM
 ; Changed:      AF, DE, HL
-; Called by:    rsx_xmon, more XMON code (not analysed)
+; Called by:    rsx_xmon
 ; Calls:        KL_CURR_SELECTION
 xmon_set_far_jump:
         ld (hl),#DF                     ; RST 3 (FAR CALL) ...
@@ -10594,7 +10624,7 @@ xmon_command_done:
 ; Input:        A = character (upper case)
 ; Output:       CY = 1: A = 0-15; NC: not a hex digit (after the beep)
 ; Changed:      AF
-; Called by:    xmon_input_byte, xmon_input_word, more XMON code (not analysed)
+; Called by:    xmon_input_byte, xmon_input_word
 ; Calls:        TXT_OUTPUT
 xmon_hex_digit:
         cp #41                          ; letter? ...
@@ -12545,8 +12575,8 @@ xmon_out_four_tabs:
         call xmon_out_two_tabs          ; two tabs, then falls into xmon_out_two_tabs for two more
 ; ----------------------------------------------------------------------
 ; Subroutine: xmon_out_two_tabs [#FA0E]
-; Tasks:        Print two &09 (cursor right) through xmon_out_char. Part of |XMON (not analysed);
-;               used by |ROMCAT (observed: the two spaces between the columns).
+; Tasks:        Print two &09 (cursor right) through xmon_out_char (XMON: D, L, S, I, P, the disc monitor's status line);
+;               also used by |ROMCAT (observed: the two spaces between the columns).
 ; Changed:      AF, C
 ; Called by:    rsx_romcat, XMON
 xmon_out_two_tabs:
@@ -12557,7 +12587,8 @@ xmon_out_two_tabs:
 ; Tasks:        Print HL as four hex digits (observed: the dump line addresses).
 ; Input:        HL
 ; Changed:      AF
-; Called by:    xmon_dump_lines, more XMON code (not analysed)
+; Called by:    xmon_dump_lines, xmon_list_line, xmon_list_operand, xmon_cmd_substitute,
+;               xmon_cmd_search, xmon_show_file_info, xdm_status_line
 ; Calls:        xmon_hex_byte
 xmon_hex_word:
         ld a,h                          ; high byte ...
@@ -12571,7 +12602,7 @@ xmon_hex_word:
 ;               &BEFE back into &BEFF (observed in xmon_input_byte).
 ; Input:        A
 ; Changed:      AF; &BEFE, &BEFF bit 0
-; Called by:    xmon_input_byte, more XMON code (not analysed)
+; Called by:    xmon_input_byte, xmon_input_word, xmon_edit_word
 xmon_hex_byte_quiet:
         push af                         ; keep A
         ld a,(xmon_printer_switch)      ; keep the printer switch in &BEFE ...
@@ -12620,7 +12651,8 @@ xmon_input_byte_0:
 ; Input:        A = default value
 ; Output:       A = the value
 ; Changed:      AF, C
-; Called by:    xmon_cmd_z, xmon_cmd_rom_select, more XMON code (not analysed)
+; Called by:    xmon_cmd_z, xmon_cmd_rom_select, xmon_cmd_substitute, xmon_input_byte_0 (C, F),
+;               the disc monitor (xdm_cmd_track, _record, _drive, _block, _dump)
 ; Calls:        xmon_hex_byte_quiet, xmon_get_key, xmon_hex_digit, TXT_OUTPUT
 xmon_input_byte:
         push af                         ; the value so far
@@ -12669,11 +12701,12 @@ xib_valid:
 ;               ',' ends with NC / Z, ESC ends the whole command (jp xmon_command_done: new line,
 ;               "*" prompt). Observed 2026-10-25 in the D command: "0000" ended with ',',
 ;               "003F" / "0100" ended with RETURN, the default "0100" taken with RETURN, ESC.
-;               Read, not observed: a key that is no hex digit (&FAAC).
+;               Observed 2026-10-26 in R: a key that is no hex digit (&FAAC) beeps and is ignored.
 ; Input:        HL = default
 ; Output:       HL = the value; CY = 1: RETURN, NC: ','
 ; Changed:      AF, C
-; Called by:    xmon_cmd_dump, more XMON commands (not analysed)
+; Called by:    xmon_cmd_dump, _list, _go, _trace, _move, _substitute, _search, _ascii, _output,
+;               xmon_fill_range, xmon_edit_word, xdm_cmd_buffer, xdm_cmd_dump
 ; Calls:        xmon_hex_byte_quiet, xmon_get_key, xmon_hex_digit, xmon_out_a_4
 xmon_input_word:
         ld a,h                          ; show the value: high byte ...
@@ -12700,7 +12733,7 @@ xiw_digit:
         ex de,hl                        ; ... DE = the value
         call xmon_hex_digit             ; hex digit?
         ld c,a                          ; C = the digit
-        jr c,xiw_valid                  ; hex digit (observed); no: the key is ignored (beep), next key (read)
+        jr c,xiw_valid                  ; hex digit (observed); no: the key is ignored (beep), next key (observed in R)
         ex de,hl                        ; no hex digit: the key is ignored (it beeped), next key (observed in R: 'G')
         pop de                          ; DE back
         jr xiw_key                      ; next key
@@ -12756,7 +12789,8 @@ xoc_printer_wait:
 ;               to_upper / ESC part is read from the code.
 ; Output:       A = the key (upper case); Z = ESC
 ; Changed:      AF
-; Called by:    xmon_command_loop, more XMON code (not analysed)
+; Called by:    xmon_command_loop, xmon_input_byte, xmon_input_word, xmon_input_line,
+;               xmon_dump_lines, xmon_list_pause, xmon_cmd_search, the disc monitor's key loop
 ; Calls:        KM_READ_CHAR, wait_key_cursor, to_upper
 xmon_get_key:
         call KM_READ_CHAR               ; a key already waiting? ...
@@ -12892,10 +12926,11 @@ xwb_bank:
 ; Input:        HL = address
 ; Output:       A = the byte; HL unchanged
 ; Changed:      AF; BC', DE', HL' (C' and the gate array as before)
-; Called by:    xmon_dump_lines, more XMON commands (not analysed)
+; Called by:    xmon_dump_lines, xmon_list_line, xmon_list_operand, xmon_cmd_substitute,
+;               xmon_cmd_search, xmon_cmd_move, xmon_cmd_trace
 xmon_read_byte:
         bit 7,h                         ; address &8000 or above?
-        jr z,xrb_low                    ; below &8000: xrb_low (observed); from &8000: the &0080 reader (read)
+        jr z,xrb_low                    ; below &8000: xrb_low (observed); from &8000: the &0080 reader (observed with Y = &FF / &07)
 xrb_high:
         push bc                         ; from &8000: keep BC, DE, HL (observed with xmon_rom = &FF)
         push de                         ; ...
@@ -13129,9 +13164,9 @@ rs_delay_1:
 ;               copy it sends C' with bit 5 cleared to the gate array (OUT (C),C with BC'),
 ;               then C' itself. Bit 5 is no ROM bit (bit 2 = lower ROM, bit 3 = upper ROM), so
 ;               the lower ROM stays off: observed, &AD76 got the RAM bytes (all 0 after the
-;               boot), not the firmware's bytes at &0080 (32 A8 B1 ...). Why XMON keeps this
-;               copy and where it is put back is not observed yet (research: a backup of low
-;               memory).
+;               boot), not the firmware's bytes at &0080 (32 A8 B1 ...). XMON keeps this
+;               copy because its RAM reader goes to &0080 (xmon_ram_reader); xmon_read_byte puts
+;               the RAM back from &AD76 after each read from &8000 on (observed).
 ; Changed:      AF, BC, DE, HL; D' (= C')
 ; Called by:    rsx_xmon
 xmon_save_low_ram:
