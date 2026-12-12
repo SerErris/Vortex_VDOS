@@ -4186,16 +4186,24 @@ Since the whole memory layout (under BASIC) of the CPCs was designed around this
 
 | Address | AMSDOS | Length | Meaning |
 |---------|--------|-------|-----------|
+| BE01 |   | 2 | Copies of the DART write register 5 (RS232C) |
+| BE03 |   | 1 | Format detection of the 3" drive on `SELDSK`: FFH = on, 0 = off |
+| BE04 |   | 1 | Drive whose DPH and DPB addresses are cached in BE05 / BE07 (FFH = none; every CAS call sets FFH) |
+| BE05 |   | 2 | DPH address of this drive |
+| BE07 |   | 2 | DPB address of this drive |
+| BE09-BE23 |   | 27 | Internal BDOS (BASIC only): addresses of DPH, XLT, directory buffer, DPB, CSV and ALV of the selected drive (BE09-BE14) and a copy of its DPB (BE15-BE23) |
+| BE24-BE2D |   | 10 | Internal BDOS: pointer to the current FCB, directory counter, record number, DMA address, record in the extent, record count (different meaning during the ROM WALK, see below) |
 | BE40 | * | 2 | DPH address drive A |
-| BE42 | * | 2 | DPB address drive B |
-| BE44 | * | 2 | Motor on counter: time in 50 msec units from switching on the motor until the first access. Must be observed so that the disk rotates at a constant speed. Default value: 50 |
-| BE46 | * | 2 | Motor off counter: time in 50 msec units from the last access until the motor is switched off. If the motor were switched off right after the access, you would have to wait through the motor-on phase again if another access followed only a little later, i.e. access would be slowed down drastically. Default value: 250 |
-| BE49 | * | 1 | Head settling time in 1 msec units. After the head carriage has moved to a track, the carriage keeps vibrating mechanically for a certain time. You have to wait for the carriage to settle in order to avoid read/write errors. Default value: 30 |
+| BE42 | * | 2 | Temporary storage while the drive tables are set up; afterwards the address of drive A's DPB. Not used otherwise by VDOS 2.11-X |
+| BE44 | * | 2 | Motor on counter: time in 20 msec units (1/50 s) from switching on the motor until the first access. Must be observed so that the disk rotates at a constant speed. Default value: 40 (0.8 s) |
+| BE46 | * | 2 | Motor off counter: time in 20 msec units (1/50 s) from the last access until the motor is switched off. If the motor were switched off right after the access, you would have to wait through the motor-on phase again if another access followed only a little later, i.e. access would be slowed down drastically. Default value: 250 (5 s) |
+| BE48 |   | 1 | not used (under AMSDOS: write current off time) |
+| BE49 | * | 1 | Head settling time in 1 msec units. After the head carriage has moved to a track, the carriage keeps vibrating mechanically for a certain time. You have to wait for the carriage to settle in order to avoid read/write errors. Default value: 20 |
 | BE4A | * | 1 | Combined step rate for the 5.25"/3.5" and the 3" drive. The upper 4 bits are the step rate of the 3" drive in 1 msec units and the lower 4 bits that of the 5.25"/3.5" drive in 1 msec units. Default value: 196 |
 | BE4B | * | 8 | Result buffer for the µPD 765 (see data sheet) |
 | BE53 | * | 1 | Seek disk number (logical drive number; set by the BIOS routine `SELDSK`) |
-| BE54 | * | 1 | Seek track number (logical track number; set by the BIOS routine `SELTRK`) |
-| BE55 | * | 1 | Seek sector number (logical sector number = record number; set by the BIOS routine `SELSEK`) |
+| BE54 | * | 1 | Seek track number (logical track number; set by the BIOS routine `SETTRK`) |
+| BE55 | * | 1 | Seek sector number (logical sector number = record number; set by the BIOS routine `SETSEC`) |
 | BE56 | * | 1 | Host disk number (number of the physical drive; determined in the BIOS) |
 | BE57 | * | 1 | Host track number (physical track number; determined in the BIOS) |
 | BE58 | * | 1 | Host sector number (physical sector number; determined in the BIOS) |
@@ -4225,16 +4233,16 @@ Bits 5–7 are needed for blocking/deblocking.
 
 As we already know, in a "blocked" BIOS the physical write operation does not necessarily have to be carried out immediately for every record write. There is, however, one very important exception here, and that is write operations to the directory. Of course the directory must always be completely up to date, which is why every directory record to be written must also be put onto the disk immediately (no blocking!).
 
-Before a record can be read or written, the "coordinates" of the record must be passed to the BIOS via `SELDSK`, `SELTRK`, `SELSEK` and `SETDMA` – such an access is also called **unallocated**, since the block the record is to be written to/read from is fully defined. But there is also another way of accessing records, namely exactly when the block coordinates have already been passed to the BIOS (**allocated**) and now all the following records of the block are to be read/written. This access is of course faster than the one into a new (unallocated) block.
+Before a record can be read or written, the "coordinates" of the record must be passed to the BIOS via `SELDSK`, `SETTRK`, `SETSEC` and `SETDMA` – such an access is also called **unallocated**, since the block the record is to be written to/read from is fully defined. But there is also another way of accessing records, namely exactly when the block coordinates have already been passed to the BIOS (**allocated**) and now all the following records of the block are to be read/written. This access is of course faster than the one into a new (unallocated) block.
 
 | Address | AMSDOS | Length | Meaning |
 |---------|--------|-------|-----------|
-| BE5E |   | 1 | Seek/recalibrate/ID flag |
+| BE5E |   | 1 | FDC command of the current positioning: 0FH = SEEK, 07H = RECALIBRATE |
 | BE5F |   | 1 | Temporary storage for the step rate of the currently selected drive |
 | BE60 | * | 2 | Address of the current record buffer; 128 bytes (set by the BIOS routine `SETDMA`) |
-| BE62 | * | 2 | Address of the host buffer (512 bytes). Sector buffer for one physical sector. |
+| BE62 | * | 2 | Buffer address of the current sector transfer (for blocking/deblocking the host buffer, 512 bytes) |
 | BE64 |   | 1 | Retry count: number of attempts in case of an error. Default value: 16 |
-| BE65 |   | 2 | Temporary stack storage on BIOS entry |
+| BE65 |   | 2 | Stack pointer of the frame of a drive operation; on a fatal error the BIOS returns through it |
 | BE67 | * | 6 | Tick block for the motor on/off counter |
 | BE6D | * | 7 | Event block for the motor on/off counter |
 | BE74 |   | 1 | Temporary storage for the uPD command |
@@ -4257,12 +4265,12 @@ The following variables differ greatly between BASIC and CP/M and are therefore 
 | BE83-BE8E | | no meaning |
 | BE8F | 3 | Select disk DOS indirection (jumps to the BIOS routine `SELDSK`) |
 | BE92 | 3 | Set track DOS indirection (jumps to the BIOS routine `SETTRK`) |
-| BE95 | 3 | Set sector DOS indirection (jumps to the BIOS routine `SETSEK`) |
+| BE95 | 3 | Set sector DOS indirection (jumps to the BIOS routine `SETSEC`) |
 | BE98 | 3 | Set DMA DOS indirection (jumps to the BIOS routine `SETDMA`) |
 | BE9B | 3 | Read record DOS indirection (jumps to the BIOS routine `READ`) |
 | BE9E | 3 | Write record DOS indirection (jumps to the BIOS routine `WRITE`) |
 | BEA1-BEB6 | | Routine for the error patch (BASIC 1.0) |
-| BEBA | 2 | Base address for random-access file management |
+| BEB7 | 2 | Base address for random-access file management (the `\|FILES` area) |
 | BEBF | 1 | Number of the first sector for disk I/O |
 | BEC0 | 1 | Number of the last sector for disk I/O |
 
@@ -4278,7 +4286,7 @@ During the ROM WALK, up to the moment when BASIC has finished its initialization
 
 The DOS indirections form a well-defined interface between DOS and BIOS. The DOS accesses the BIOS, and thus the drives, only via these indirections. You will find the description of the parameters passed in the CP/M part, in the explanation of the BIOS entry vector.
 
-The hello sequence, the "turn key mechanism" – which only 464 owners get to enjoy, though – is based on the idea of intercepting BASIC after the ROM WALK, before it jumps into the READY loop. (This is only possible on the 464/BASIC 1.0!) However, there is no point in patching BASIC indirections already during the ROM WALK, since BASIC, after it has carried out the ROM WALK, first initializes all BASIC indirections and would thus erase the patch. That is why, during the ROM WALK, VDOS 2.11-X intercepts the firmware entry `KM DISARM BREAK` (`BB48H`), which BASIC 1.0 calls twice during its initialization. On the first call only the original routine is executed. On the second call VDOS copies the DOS indirections and the error patch to `BE8FH`, sets the BASIC error indirection to the error patch and – if no key is pressed – copies the hello loader into RAM at `BF00H` and starts it. The loader checks the drive status of drive A. If there is no disk in the drive, it aborts. If there is a disk in the drive, the loader looks for the file `HELLO.BAS`. If it has found it, it loads it into BASIC memory and starts it.
+The hello sequence, the "turn key mechanism" – which only 464 owners get to enjoy, though – is based on the idea of intercepting BASIC after the ROM WALK, before it jumps into the READY loop. (This is only possible on the 464/BASIC 1.0!) However, there is no point in patching BASIC indirections already during the ROM WALK, since BASIC, after it has carried out the ROM WALK, first initializes all BASIC indirections and would thus erase the patch. That is why, during the ROM WALK, VDOS 2.11-X intercepts the firmware entry `KM DISARM BREAK` (`BB48H`), which BASIC 1.0 calls twice during its initialization. On the first call only the original routine is executed. On the second call VDOS copies the DOS indirections and the error patch to `BE8FH`, sets the BASIC error indirection to the error patch and – if no key is pressed – copies the hello loader into RAM at `BF00H` and starts it. The loader checks the drive status of drive A. If there is no disk in the drive, it aborts. If there is a disk in the drive, the loader looks for the file `HELLO` (as with `LOAD`: no extension, `.BAS`, `.BIN`, `.BAK`). If it has found it, it starts it as with `RUN "HELLO"` (a BASIC program is loaded and run, a machine code program is started).
 
 #### CP/M
 
@@ -4289,14 +4297,14 @@ The hello sequence, the "turn key mechanism" – which only 464 owners get to en
 | BE86 |   | 3 | Various functions: accumulator = FFH and E = drive number (0,1) -> HL = pointer to DPB flag byte; accumulator = FEH -> sets or clears the FAST flag; otherwise: accumulator = first sector number of the disk format (as in AMSDOS) -> select the format for the 3" drive |
 | BE89 | * | 3 | Read a physical sector. Entry: HL=sector buffer, C=first sector, B=last sector (if multi-sector), E=drive, D=track. Exit: Carry=1/accumulator=0 successful, Carry=0/accumulator=error code |
 | BE8C | * | 3 | Write a physical sector (parameters as for reading) |
-| BE8F | * | 3 | Format a whole track. Entry: HL=sector buffer, E=drive, D=track |
+| BE8F | * | 3 | Format a whole track. Entry: HL=table of the sector IDs (4 bytes each: C, H, R, N), E=drive, D=track |
 | BE92 | * | 3 | Position the head carriage. Entry: E=drive, D=track |
 | BE95 | * | 3 | Test the drive status. Entry: accumulator=drive number. Exit: Carry=1 -> accumulator=ST3, Carry=0 -> HL=pointer into the uPD result buffer |
 | BE98 | * | 3 | Change the retry count. Entry: accumulator=new value. Exit: accumulator=old value |
-| BE9B | * | 3 | BIOS entry. Saves the stack and ensures the correct ROM configuration |
+| BE9B | * | 3 | Call a firmware routine: `CALL BE9BH` / `DEFW address`. Saves stack and registers and ensures the correct ROM configuration; returns behind the DEFW |
 | BE9E |   | 3 | Accumulator = 0 or FFH: register saving on BIOS entry on (0) or off (FFH, faster, but IX, IY and the alternate register set are changed). Exit: accumulator = old value. Any other value: switch off the motor immediately |
 | BEA1 |   | 3 | Initialize SIO (SET SIO) |
-| BEA4 | * | 3 | Initialize console buffer. Entry: HL=pointer to string, A=clear flag |
+| BEA4 | * | 3 | Initialize console buffer (autostart string). Entry: HL=pointer to length byte + string (max. 128 characters), A=flag (0 = a key press cancels the rest of the string) |
 | BEA7 |   | 3 | Input status SIO 1 |
 | BEAA |   | 3 | Input status SIO 2 |
 | BEAD |   | 3 | Output status SIO 1 |
@@ -4321,7 +4329,7 @@ In VDOS 2.11-X the SIO routines `BEA7`–`BEBC` drive the vortex RS232C interfac
 
 | Address | Length | Meaning |
 |---------|-------|-----------|
-| BECD | 3 | Far address for the FAST indirection |
+| BECD | 3 | not used in VDOS 2.11-X (`\|FAST` uses `B1BE`) |
 | BED0 | 3 | Far address for the breakpoint |
 | BED3 | 2 | current address for the S command |
 | BED5 | 2 | current address for the L command |
@@ -4330,13 +4338,13 @@ In VDOS 2.11-X the SIO routines `BEA7`–`BEBC` drive the vortex RS232C interfac
 | BEDD | 1 | CP/M flag: 0 = VDOS active, FF = CP/M active |
 | BEDE | 2 | Stack pointer on entry into the monitor |
 | BEE0 | 1 | RAM bank (as set by the Z command): 0 = off, 20H + bank number = on |
-| BEE1 | 1 | internal variable |
+| BEE1 | 1 | not used |
 | BEE2 | 1 | Opcode temporary storage |
 | BEE3 | 2 | Temporary storage for program branches |
 | BEE5 | 2 | Temporary storage for the stack pointer |
-| BEE7 | 2 | Temporary storage for HL |
+| BEE7 | 2 | Start address of the last G / T step |
 | BEE9 | 2 | Number of trace steps |
-| BEEB | 2 | Temporary storage for AF |
+| BEEB | 1 | Byte at the start address of G (written back after the stop) |
 | BEEC | 2 | User AF |
 | BEEE | 2 | User BC |
 | BEF0 | 2 | User DE |
@@ -4360,30 +4368,32 @@ The relocatable RAM area of the VDOS ROM differs largely from that of the AMSDOS
 |--------|-------|-----------|
 | 0 | 1 | Login flag drive A. 0 = drive not logged in yet, FFH = drive logged in |
 | 1 | 1 | Login flag drive B (see above) |
-| 2 | 1 | internal variable |
-| 3 | 2 | DPH address of the default drive |
+| 2-4 | 3 | not addressed directly in VDOS 2.11-X (the DPH address is in BE09) |
 | 5 | 1 | current user number |
 | 6 | 1 | current drive number |
-| 7 | 2 | Pointer to the current FCB (file control block) |
+| 7,8 | 2 | not addressed directly (the FCB pointer is in BE24) |
 | 9 | 1 | Row counter for the CAT/DIR command |
-| A | 2 | Directory counter |
-| C-12 | 7 | internal variables |
+| A-11 | 8 | not addressed directly (the directory counter is in BE26) |
+| 12 | 1 | Extent within the extent group of the FCB |
 | 13 | 1 | Number of characters for the FCB - directory entry comparison |
 | 14 | 1 | Drive number from the current FCB |
 | 15 | 1 | DOS flag 2: bit 1 = read/write random (0 = read, 1 = write) |
-| 16-18 | 3 | internal variables |
+| 16 | 2 | FCB of the running directory search |
+| 18 | 1 | FFH = FCB copied to the directory |
 | 19 | 1 | DOS flag 1: bit 1: 0=random not active, 1=random active; bit 2: 0=write, 1=read; bit 3: 0=random, 1=sequential |
-| 1A,1B | 2 | internal variables |
-| 1C | 2 | Temporary storage for the DMA address |
+| 1A | 1 | Position of the found entry in the directory record |
+| 1B | 1 | internal variable |
+| 1C | 2 | not addressed directly (the DMA address is in BE2A) |
 | 1E | 1 | Storage for the number of CAT entries |
 | 1F | 2 | Pointer into the CAT RAM buffer |
-| 21,22 | 2 | internal variables |
+| 21 | 1 | Return code of the internal BDOS functions |
+| 22 | 1 | not used |
 | 23 | 2 | Storage for the stack pointer in case of an error |
 | 25-44 | 32 | Work FCB |
 | 45-68 | 36 | Input FCB |
 | 69-8C | 36 | Output FCB |
-| 92-B2 | 33 | Input header |
-| B3-D3 | 33 | Output header |
+| 8D-B2 | 38 | Input header |
+| B3-D8 | 38 | Output header |
 | E0-15F | 128 | Record buffer |
 | 164-178 | 21 | CAS input vector |
 | 179-187 | 15 | CAS output vector |
@@ -4422,7 +4432,7 @@ The headers have the following structure (all addresses refer to the start of th
 | 1D | 2 | Length |
 | 1F | 2 | Start address for a machine-code program |
 | 21 | 3 | Byte counter for the DOS |
-| 24 | 2 | Checksum |
+| 24 | 2 | not used |
 
 #### Random-Access File Management
 
@@ -4432,7 +4442,7 @@ With random-access file management active, the BASIC RAM has the following struc
 
 ![BASIC RAM layout](basic_mem.png)
 
-The individual work areas are connected by link addresses, so the DOS only has to remember the base address of the whole area. The work area of a channel has the following structure (all addresses refer to the base address of the channel work area):
+The individual work areas are connected by link addresses, so the DOS only has to remember the base address of the whole area (in `BEB7`). The whole area starts with the number of channels (1 byte), its size (2 bytes) and a work line for the assignment to BASIC variables; the channel areas follow from offset `131H`. The work area of a channel has the following structure (all addresses refer to the base address of the channel work area):
 
 | Address | Meaning |
 |---------|-----------|
@@ -4512,7 +4522,7 @@ The CCP – **Console Command Processor** – is, so to speak, your "contact per
 
 ### BDOS
 
-The BDOS – **Basic Disk Operating System** – is the real heart of CP/M. As the name already suggests, its function corresponds to the DOS in the VDOS 2.0 ROM. The individual functions in the BDOS are listed in a table further below. At this point we would also like to refer you to the relevant literature – by now there are quite a few very good books on CP/M (for beginners too).
+The BDOS – **Basic Disk Operating System** – is the real heart of CP/M. As the name already suggests, its function corresponds to the DOS in the VDOS 2.11-X ROM. The individual functions in the BDOS are listed in a table further below. At this point we would also like to refer you to the relevant literature – by now there are quite a few very good books on CP/M (for beginners too).
 
 The CCP and BDOS are located on the so-called system tracks of a CP/M disk and are loaded into memory again and again during each warm start.
 
@@ -4550,6 +4560,7 @@ Since the non-relocatable RAM area is used largely by the BIOS, it is used in th
 | B051 | 1 | Console buffer counter |
 | B052 | 128 | Console buffer |
 | B0D2 | 2 | Temporary storage for the stack |
+| B0D4 | 1 | Register saving on BIOS entry: 0 = on, FFH = off (see `BE9E`) |
 
 ### Structure of the Disk Parameter Block (DPB)
 
@@ -4687,14 +4698,14 @@ JP SECTRAN   ; übersetze Recordnummer
 | PUNCH   | C = character | — |
 | READER  | — | A = character (=1AH if EOF) |
 | HOME    | — | — |
-| SELDSK  | C = drive | HL = DPH address; HL = 0 drive not present |
-| SETTRK  | BC = track number | — |
-| SETSEC  | BC = record number | — |
+| SELDSK  | C = drive, E = bit 0 set: always detect the format of the 3" drive | HL = DPH address; HL = 0 drive not present |
+| SETTRK  | C = track number (VDOS only uses C) | — |
+| SETSEC  | C = record number (VDOS only uses C) | — |
 | SETDMA  | BC = DMA address | — |
 | READ    | — | A=0 all OK, otherwise error |
 | WRITE   | C = write mode | A=0 all OK, otherwise error |
 | LISTST  | — | A=0 printer not ready; A=FF printer ready |
-| SECTRAN | BC = record number, DE = transtable | HL = translated record number |
+| SECTRAN | BC = record number, DE = transtable | HL = translated record number (VDOS does not translate: HL = BC) |
 
 ### BDOS Entries
 
@@ -4930,7 +4941,7 @@ The drive connected to the vortex controller meets the following specifications:
 - `|A` – [The VDOS Command |FORMAT](#the-vdos-command-format), [The VDOS Commands |A and |B](#the-vdos-commands-a-and-b), [The VDOS Command |X](#the-vdos-command-x)
 - Accumulator – [DOS – Disk Operating System](#dos--disk-operating-system), [Function 128: `CAS IN CHAR` – Entry `BC80H`](#function-128-cas-in-char--entry-bc80h), [Function 135: `CAS OUT CHAR` – Entry `BC95H`](#function-135-cas-out-char--entry-bc95h), [CP/M](#cpm)
 - ALV (allocation vector) – [Relocatable RAM Area of the VDOS 2.11-X ROM](#relocatable-ram-area-of-the-vdos-211-x-rom), [The RAM Under CP/M](#the-ram-under-cpm), [Structure of the Disk Parameter Header (DPH)](#structure-of-the-disk-parameter-header-dph), [The Allocation Vector](#the-allocation-vector)
-- AMSDOS – [vortex X Drives at a Glance](#vortex-x-drives-at-a-glance), [What Is That, a DOS?](#what-is-that-a-dos), [The VDOS Command |AMSDOS](#the-vdos-command-amsdos), [Relocatable RAM Area of the VDOS 2.11-X ROM](#relocatable-ram-area-of-the-vdos-211-x-rom)
+- AMSDOS – [vortex X Drives at a Glance](#vortex-x-drives-at-a-glance), [The VDOS Command |AMSDOS](#the-vdos-command-amsdos), [Non-Relocatable RAM Area of the VDOS 2.11-X ROM](#non-relocatable-ram-area-of-the-vdos-211-x-rom), [Relocatable RAM Area of the VDOS 2.11-X ROM](#relocatable-ram-area-of-the-vdos-211-x-rom)
 - `|AMSDOS` – [The VDOS Command |AMSDOS](#the-vdos-command-amsdos), [The VDOS Command |ROMOFF](#the-vdos-command-romoff), [Further Notes (Not Bugs)](#further-notes-not-bugs)
 - `|ATTRIBUT` – [The VDOS Command |ATTRIBUT](#the-vdos-command-attribut), [|ATTRIBUT and |FORMAT](#attribut-and-format), [9. `|ATTRIBUT` with a Wildcard Changes Only the First Matching File](#9-attribut-with-a-wildcard-changes-only-the-first-matching-file), [10. `|ATTRIBUT` with an Empty Name](#10-attribut-with-an-empty-name)
 - Autostart string – [The VDOS Turnkey Function](#the-vdos-turnkey-function), [4 – Copying the Parameter Sector](#4--copying-the-parameter-sector), [Example: Autostart String](#example-autostart-string), [Special Application: Changing the Screen Colors](#special-application-changing-the-screen-colors)
@@ -4993,15 +5004,15 @@ The drive connected to the vortex controller meets the following specifications:
 - DATA-only format – [The VDOS Command |FORMAT](#the-vdos-command-format), [1 – Formatting a Disk](#1--formatting-a-disk), [`Diskette hat keine reservierten Systemspuren`](#diskette-hat-keine-reservierten-systemspuren)
 - `|DERROR` – [Ways of Trapping Disk Errors](#ways-of-trapping-disk-errors), [Error Codes and What They Mean](#error-codes-and-what-they-mean), [Appendix: The EOF Problem](#appendix-the-eof-problem)
 - `|DIR` – [How Do We Type the Vertical Bar?](#how-do-we-type-the-vertical-bar), [The VDOS Commands |A and |B](#the-vdos-commands-a-and-b), [The VDOS Commands CAT and |DIR](#the-vdos-commands-cat-and-dir), [CAT and |DIR](#cat-and-dir)
-- Directory – [The VDOS Commands CAT and |DIR](#the-vdos-commands-cat-and-dir), [Error Codes and What They Mean](#error-codes-and-what-they-mean), [`Die Directory ist voll!`](#die-directory-ist-voll), [DOS – Disk Operating System](#dos--disk-operating-system)
+- Directory – [The VDOS Commands CAT and |DIR](#the-vdos-commands-cat-and-dir), [`Die Directory ist voll!`](#die-directory-ist-voll), [DOS – Disk Operating System](#dos--disk-operating-system), [Non-Relocatable RAM Area of the VDOS 2.11-X ROM](#non-relocatable-ram-area-of-the-vdos-211-x-rom)
 - `|DISC` – [The VDOS Command |DISC](#the-vdos-command-disc), [Random-Access (Relative) and Sequential File Handling](#random-access-relative-and-sequential-file-handling)
 - `|DISC.IN` – [The VDOS Command |DISC.IN](#the-vdos-command-discin), [The VDOS Command |CAS.OUT](#the-vdos-command-casout)
 - `|DISC.OUT` – [The VDOS Command |DISC.OUT](#the-vdos-command-discout)
 - Disk error – [`@` – Start the Disk Monitor](#--start-the-disk-monitor), [Ways of Trapping Disk Errors](#ways-of-trapping-disk-errors), [Error Codes and What They Mean](#error-codes-and-what-they-mean)
 - Disk monitor – [The VDOS Command |XMON – The vortex Z80 Monitor](#the-vdos-command-xmon--the-vortex-z80-monitor), [`@` – Start the Disk Monitor](#--start-the-disk-monitor), [Variables of the Disk Monitor](#variables-of-the-disk-monitor), [25. @ (Disk Monitor): T and G Keep an Invalid Position](#25--disk-monitor-t-and-g-keep-an-invalid-position)
 - DISKTOOL – [Creating a vortex CP/M 2.2 System Disk](#creating-a-vortex-cpm-22-system-disk), [The CP/M Command DISKTOOL](#the-cpm-command-disktool), [1 – Formatting a Disk](#1--formatting-a-disk), [`DISKTOOL 1.0 benoetigt unter dem RAM-Karten CP/M aktive System-Vektoren !`](#disktool-10-benoetigt-unter-dem-ram-karten-cpm-aktive-system-vektoren-)
-- DOS indirections – [BASIC](#basic), [Variables of the Monitor](#variables-of-the-monitor)
-- DPB (disk parameter block) – [Relocatable RAM Area of the VDOS 2.11-X ROM](#relocatable-ram-area-of-the-vdos-211-x-rom), [The RAM Under CP/M](#the-ram-under-cpm), [Structure of the Disk Parameter Block (DPB)](#structure-of-the-disk-parameter-block-dpb), [Structure of the Disk Parameter Header (DPH)](#structure-of-the-disk-parameter-header-dph)
+- DOS indirections – [BASIC](#basic)
+- DPB (disk parameter block) – [Non-Relocatable RAM Area of the VDOS 2.11-X ROM](#non-relocatable-ram-area-of-the-vdos-211-x-rom), [Relocatable RAM Area of the VDOS 2.11-X ROM](#relocatable-ram-area-of-the-vdos-211-x-rom), [The RAM Under CP/M](#the-ram-under-cpm), [Structure of the Disk Parameter Block (DPB)](#structure-of-the-disk-parameter-block-dpb)
 - DPH (disk parameter header) – [Non-Relocatable RAM Area of the VDOS 2.11-X ROM](#non-relocatable-ram-area-of-the-vdos-211-x-rom), [Relocatable RAM Area of the VDOS 2.11-X ROM](#relocatable-ram-area-of-the-vdos-211-x-rom), [The RAM Under CP/M](#the-ram-under-cpm), [Structure of the Disk Parameter Header (DPH)](#structure-of-the-disk-parameter-header-dph)
 - `|DRIVE` – [The VDOS Command |SELECT](#the-vdos-command-select)
 
@@ -5014,15 +5025,15 @@ The drive connected to the vortex controller meets the following specifications:
 - Error message – [Ways of Trapping Disk Errors](#ways-of-trapping-disk-errors), [Error Codes and What They Mean](#error-codes-and-what-they-mean), [CP/M Error Messages and How to Fix Them](#cpm-error-messages-and-how-to-fix-them), [Non-Relocatable RAM Area of the VDOS 2.11-X ROM](#non-relocatable-ram-area-of-the-vdos-211-x-rom)
 - Error patch – [BASIC](#basic), [5. Direct Strings in `|PUT` Exhaust BASIC's String Management](#5-direct-strings-in-put-exhaust-basics-string-management)
 - Extension – [What Is That, a DOS?](#what-is-that-a-dos), [What Is a File, Anyway?](#what-is-a-file-anyway), [DOS – Disk Operating System](#dos--disk-operating-system), [Structure of the Disk Parameter Block (DPB)](#structure-of-the-disk-parameter-block-dpb)
-- Extent – [DOS – Disk Operating System](#dos--disk-operating-system), [RAM Variables of BIOS and DOS](#ram-variables-of-bios-and-dos), [Structure of the Disk Parameter Block (DPB)](#structure-of-the-disk-parameter-block-dpb), [Layout of a File Control Block (FCB)](#layout-of-a-file-control-block-fcb)
+- Extent – [DOS – Disk Operating System](#dos--disk-operating-system), [RAM Variables of BIOS and DOS](#ram-variables-of-bios-and-dos), [Relocatable RAM Area of the VDOS 2.11-X ROM](#relocatable-ram-area-of-the-vdos-211-x-rom), [Layout of a File Control Block (FCB)](#layout-of-a-file-control-block-fcb)
 
 ### F
 
 - F1-X / M1-X – see X drive
-- `|FAST` – [The VDOS Commands |FAST, |SLOW and |FRAME](#the-vdos-commands-fast-slow-and-frame), [VDOS and CP/M Internals](#vdos-and-cpm-internals)
+- `|FAST` – [The VDOS Commands |FAST, |SLOW and |FRAME](#the-vdos-commands-fast-slow-and-frame), [VDOS and CP/M Internals](#vdos-and-cpm-internals), [Variables of the Monitor](#variables-of-the-monitor)
 - FAST (CP/M command) – [The VDOS Commands CAT and |DIR](#the-vdos-commands-cat-and-dir), [The VDOS Command |ATTRIBUT](#the-vdos-command-attribut), [The VDOS Commands |FAST, |SLOW and |FRAME](#the-vdos-commands-fast-slow-and-frame), [The CP/M Command FAST](#the-cpm-command-fast)
 - FCB (file control block) – [Random-Access (Relative) and Sequential File Handling](#random-access-relative-and-sequential-file-handling), [Relocatable RAM Area of the VDOS 2.11-X ROM](#relocatable-ram-area-of-the-vdos-211-x-rom), [Zero Page](#zero-page), [Layout of a File Control Block (FCB)](#layout-of-a-file-control-block-fcb)
-- FDC – [Ways of Trapping Disk Errors](#ways-of-trapping-disk-errors), [Error Codes and What They Mean](#error-codes-and-what-they-mean)
+- FDC – [Ways of Trapping Disk Errors](#ways-of-trapping-disk-errors), [Error Codes and What They Mean](#error-codes-and-what-they-mean), [Non-Relocatable RAM Area of the VDOS 2.11-X ROM](#non-relocatable-ram-area-of-the-vdos-211-x-rom)
 - `|FIELD` – [Random-Access (Relative) and Sequential File Handling](#random-access-relative-and-sequential-file-handling), [The VDOS Command |FIELD](#the-vdos-command-field), [The VDOS Command |GET](#the-vdos-command-get), [Error Codes and What They Mean](#error-codes-and-what-they-mean)
 - File – [What Is a File, Anyway?](#what-is-a-file-anyway), [The VDOS Commands CAT and |DIR](#the-vdos-commands-cat-and-dir), [Random-Access (Relative) and Sequential File Handling](#random-access-relative-and-sequential-file-handling), [DOS – Disk Operating System](#dos--disk-operating-system)
 - File name – [What Is a File, Anyway?](#what-is-a-file-anyway), [The VDOS Commands CAT and |DIR](#the-vdos-commands-cat-and-dir), [The VDOS Command |REN](#the-vdos-command-ren), [The CP/M Command FILECOPY](#the-cpm-command-filecopy)
@@ -5040,7 +5051,7 @@ The drive connected to the vortex controller meets the following specifications:
 
 ### H
 
-- HELLO.BAS – [The VDOS Commands CAT and |DIR](#the-vdos-commands-cat-and-dir), [The VDOS Command |ATTRIBUT](#the-vdos-command-attribut), [The VDOS Turnkey Function](#the-vdos-turnkey-function)
+- HELLO.BAS – [The VDOS Commands CAT and |DIR](#the-vdos-commands-cat-and-dir), [The VDOS Command |ATTRIBUT](#the-vdos-command-attribut), [The VDOS Turnkey Function](#the-vdos-turnkey-function), [BASIC](#basic)
 - HEX/ASCII – [The VDOS Command |XMON – The vortex Z80 Monitor](#the-vdos-command-xmon--the-vortex-z80-monitor), [`@` – Start the Disk Monitor](#--start-the-disk-monitor), [`Dadresse1,adresse2<ENTER>` – Listing in HEX/ASCII Form](#dadresse1adresse2enter--listing-in-hexascii-form)
 - HIMEM – [The VDOS Command |ROMCAT](#the-vdos-command-romcat), [Random-Access (Relative) and Sequential File Handling](#random-access-relative-and-sequential-file-handling), [Random-Access File Management](#random-access-file-management)
 - Host buffer – [`@` – Start the Disk Monitor](#--start-the-disk-monitor), [Non-Relocatable RAM Area of the VDOS 2.11-X ROM](#non-relocatable-ram-area-of-the-vdos-211-x-rom), [Relocatable RAM Area of the VDOS 2.11-X ROM](#relocatable-ram-area-of-the-vdos-211-x-rom), [The RAM Under CP/M](#the-ram-under-cpm)
