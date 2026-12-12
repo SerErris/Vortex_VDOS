@@ -209,7 +209,7 @@ Consequences for the source:
 | &FC8E-&FD59 | `\|XMON`: low-RAM save, RAM reader (copied to &0080), exit to BASIC, commands A and C | 1 | observed (3.5.18) |
 | &FD5A-&FE73 | `\|FAST` (`rsx_fast`, `fast_install`, `fast_write_char`) | 1 | observed (3.5.12) |
 | &FE74-&FFBF | `\|ROMCAT` with its two RAM helpers (copied to &BF00) | 1 | observed (3.5.13) |
-| &FFC0-&FFFF | `rom_tail_copy`: a scrambled duplicate of &FF40-&FF7F | – | unreachable, read once as data on purpose (8.1) |
+| &FFC0-&FFFF | `rom_tail_copy`: a scrambled duplicate of &FF40-&FF7F | – | unreachable, never read by VDOS; read once as data by a test LDIR of the analysis (8.1) |
 
 Note on the version: the header bytes `01 21 03` mean mark 1, version 2.1 (BCD) and
 modification 3. CPC X-Ray shows them in decimal as "1.333".
@@ -2730,8 +2730,10 @@ as long as its boundaries are right, so the check is whether the operands make s
   data decoding was checked - the source holds the data-decoded values, which match their
   neighbours (the raw values do not). &FFC0-&FFFF was judged 2026-10-26: `rom_tail_copy`, a
   fully scrambled duplicate of &FF40-&FF7F (end of `rsx_romcat`, `romcat_rom_info`, start of
-  `romcat_rsx_entry`), unreachable; read once as data on purpose (LDIR to &4100), shown as defb
-  with the decoded values and the code as comments.
+  `romcat_rsx_entry`), unreachable. No VDOS code reads it: the two LDIR copies of `rsx_romcat`
+  end at &FF78 and &FFBF. To see its decoded values the analysis ran its own test LDIR from RAM
+  &4000 (&FFC0 -> &4100, 64 bytes) once; the source shows them as defb, with the code as
+  comments.
 
 ---
 

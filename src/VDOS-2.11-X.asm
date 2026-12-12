@@ -13843,7 +13843,7 @@ rre_address:
 ; ---- end of RAM copy #BF00-#BF46 (from #FF79) ----
 
 ; ----------------------------------------------------------------------
-; Data: rom_tail_copy [#FFC0-#FFFF] (64 bytes) - not code, unreachable, copied by nothing
+; Data: rom_tail_copy [#FFC0-#FFFF] (64 bytes) - not code, unreachable, never read by VDOS
 ; A fully scrambled duplicate of &FF40-&FF7F, 128 bytes higher: the end of rsx_romcat's ROM loop
 ; (&FF40-&FF49), romcat_rom_info (&FF4A-&FF78, all 47 bytes) and the start of romcat_rsx_entry
 ; (&FF79-&FF7F). The bytes below are the decoded (data) values; the comments show them as Z80 code.
@@ -13853,8 +13853,9 @@ rre_address:
 ; operands decoded) or raw it is nonsense; no jump, call or LDIR reaches it (the two LDIR copies of
 ; rsx_romcat end at &FF78 and &FFBF). Probably a leftover of the EPROM image build: a 128-byte record
 ; written once more behind the program, scrambled entirely because the tool knew no opcodes there
-; (a guess). Read once as data on purpose 2026-10-26 (LDIR &FFC0 -> &4100, 64 bytes, from RAM &4000):
-; &4100-&413F = the values below.
+; (a guess). The decoded values below do not come from VDOS: on 2026-10-26 the analysis ran its own
+; test LDIR from RAM &4000 (&FFC0 -> &4100, 64 bytes) to read the block once as data, so that the
+; access map marks it as data; &4100-&413F then held the values below. No VDOS code took part.
 rom_tail_copy:
         defb #0C                        ; inc c                  (= &FF40, end of rsx_romcat's ROM loop)
         defb #79                        ; ld a,c                 (= &FF41)
