@@ -37,10 +37,12 @@ needs no decoding hardware.
 | `docs/VDOSisPD.pdf` | vortex's letter of 13 February 1995 that releases VDOS as public domain |
 | `docs/Vortex_X-Laufwerke_Manual_2.11-X.md` | the user manual of the Vortex X drives (German), the original of 17.4.1986 for VDOS 2.0 updated for **VDOS 2.11-X**, with a chapter on the known bugs |
 | `docs/Vortex_X-Laufwerke_Manual_EN_2.11-X.md` | the same manual in English (the screen output is still shown in German, as VDOS prints it) |
-| `tools/build_index.py` | builds the linked index of both manuals |
+| `tools/build_index.py`, `tools/index_terms_de.txt`, `tools/index_terms_en.txt` | build the linked index of both manuals (the terms and their search words) |
+| `src/MAINTAIN.md` | notes for the maintainer: building, releases, the index |
 
-The documents mention working files of the analysis (emulator configurations, test discs,
-traces under `output/`, the cpcxray annotation file); those are not part of this repository.
+The analysis used working files that are not part of this repository (emulator configurations,
+test discs and programs, traces, the CPC X-Ray annotation file); the documents say what was used
+where it matters.
 
 ## Building
 
@@ -55,7 +57,8 @@ This writes `rom/VDOS-2.11-X.rom` (16384 bytes); it is identical to the release 
 
 ## Using the ROM
 
-The release `v2.11` has the decoded ROM `VDOS-2.11-X.rom`.
+The release `v2.11` has the decoded ROM `VDOS-2.11-X.rom` and the two manuals (German and
+English).
 
 - Put it into a **normal upper ROM slot** (a ROM board, e.g. slot 5 as in the original set-up), not into the socket of
   the Vortex controller: the controller would scramble the already decoded bytes again.
